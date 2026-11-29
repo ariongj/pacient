@@ -630,6 +630,7 @@ describe('watchdog', () => {
     // A worker this process runs is resolved here once it succeeds again.
     registerWorker('infection', HOUR);
     await raiseOperatorAlert('worker.stale:infection', { severity: 'WARNING', message: 'Stopped' });
+    await insertRun('infection', new Date());
     await runWatchdogOnce();
     expect((await alertRow('worker.stale:infection'))!.resolvedAt).not.toBeNull();
     await resolveOperatorAlert('worker.stale:proms');
@@ -693,6 +694,65 @@ describe('watchdog', () => {
         [{ key: 'worker.stale:sepsis', alert: { severity: 'CRITICAL', message: 'Stopped' } }],
       ),
     ).toEqual([{ key: 'worker.stale:mental-health', alert: null }]);
+  });
+
+  it('resolves a stalled job’s alert on a real success only, not because this process started recently', async () => {
+    // Another instance has run surveillance for hours: its last success was 5 hours ago, it has
+    // failed since, and that instance raises the alert at every pass. This process started
+    // moments ago and runs surveillance hourly as well: until 3 hours after its own start it
+    // cannot tell a stalled job from one that has not had its chance yet.
+    const key = 'worker.stale:surveillance';
+    const runs = await db
+      .insert(workerRuns)
+      .values([
+        {
+          worker: 'surveillance',
+          startedAt: new Date(Date.now() - 5 * HOUR),
+          finishedAt: new Date(Date.now() - 5 * HOUR),
+          ok: true,
+        },
+        {
+          worker: 'surveillance',
+          startedAt: new Date(Date.now() - 30 * MINUTE),
+          finishedAt: new Date(Date.now() - 30 * MINUTE),
+          ok: false,
+          error: 'DatabaseError 57014: canceling statement due to statement timeout',
+        },
+      ])
+      .returning({ id: workerRuns.id });
+    registerWorker('surveillance', HOUR);
+    await raiseOperatorAlert(key, { severity: 'WARNING', message: 'Stopped' });
+    const raised = (await alertRow(key))!;
+    try {
+      expect((await checkWorkers()).some((d) => d.key === key)).toBe(false);
+      // Pass after pass, the other instance's alert stays as it is: it does not come and go.
+      for (let pass = 0; pass < 2; pass++) {
+        await runWatchdogOnce();
+        await raiseOperatorAlert(key, { severity: 'WARNING', message: 'Stopped' });
+      }
+      const kept = (await alertRow(key))!;
+      expect(kept.resolvedAt).toBeNull();
+      expect(kept.firstSeenAt).toEqual(raised.firstSeenAt);
+      expect(await auditFor('platform.alert_resolved', raised.id)).toHaveLength(0);
+
+      // A success within the stall threshold, by any instance, shows the job works: resolved.
+      const [ok] = await db
+        .insert(workerRuns)
+        .values({ worker: 'surveillance', startedAt: new Date(), finishedAt: new Date(), ok: true })
+        .returning({ id: workerRuns.id });
+      runs.push(ok!);
+      expect((await checkWorkers()).find((d) => d.key === key)).toEqual({ key, alert: null });
+      await runWatchdogOnce();
+      expect((await alertRow(key))!.resolvedAt).not.toBeNull();
+    } finally {
+      await resolveOperatorAlert(key);
+      await db.delete(workerRuns).where(
+        inArray(
+          workerRuns.id,
+          runs.map((r) => r.id),
+        ),
+      );
+    }
   });
 });
 

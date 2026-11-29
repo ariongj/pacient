@@ -103,6 +103,13 @@ describe('recordRun', () => {
       expect((await lastRun('registers', since)).error).toBe(
         'DatabaseError 22P02: invalid input syntax for type integer: "…"',
       );
+      // pg echoes the value as it is: over two lines, or with a quote of its own in it.
+      for (const value of ['Arbenita\nKrasniqi', 'Ar"benita Krasniqi', 'Arbenita" "Krasniqi']) {
+        await recordRun('registers', () => db.execute(sql`SELECT ${value}::int AS n`));
+        expect((await lastRun('registers', since)).error).toBe(
+          'DatabaseError 22P02: invalid input syntax for type integer: "…"',
+        );
+      }
 
       // A long statement: the cause is kept, not the first 500 characters of the SQL.
       const columns = Array.from({ length: 40 }, (_, i) => `'x' AS column_number_${i}`).join(', ');
@@ -134,8 +141,8 @@ describe('recordRun', () => {
         ),
       );
       expect((await lastRun('registers', since)).error).toBe(
-        'DatabaseError 23502: null value in column "…" of relation "…" violates not-null ' +
-          'constraint (table ops_heartbeats, column name)',
+        'DatabaseError 23502: null value in column "…" violates not-null constraint ' +
+          '(table ops_heartbeats, column name)',
       );
 
       // Neither the trail nor the API log has the name or the SQL.
@@ -144,8 +151,9 @@ describe('recordRun', () => {
         .from(workerRuns)
         .where(and(eq(workerRuns.worker, 'registers'), gte(workerRuns.startedAt, since)));
       const everything = JSON.stringify([runs, logged.mock.calls]);
-      expect(logged).toHaveBeenCalledTimes(4);
+      expect(logged).toHaveBeenCalledTimes(7);
       expect(everything).not.toContain('Arbenita');
+      expect(everything).not.toContain('Krasniqi');
       expect(everything).not.toMatch(/SELECT|INSERT INTO|params/);
     } finally {
       logged.mockRestore();
@@ -159,6 +167,20 @@ describe('recordRun', () => {
     );
     expect(errorText(new Error(`Can't remind "Arben Krasniqi" about row ${id} (1234567890)`))).toBe(
       `Error: Can't remind "…" about row … (…)`,
+    );
+    // A quoted value over two lines, or with a quote in it, goes as a whole: removed before the
+    // text is put on one line, up to the last closing quote.
+    expect(errorText(new Error('Could not read "Arben\nKrasniqi" for the register'))).toBe(
+      'Error: Could not read "…" for the register',
+    );
+    expect(errorText(new Error('Could not read "Ar"ben Krasniqi" for the register'))).toBe(
+      'Error: Could not read "…" for the register',
+    );
+    expect(errorText(new Error("Could not read 'O'Brien\nKrasniqi' today"))).toBe(
+      "Error: Could not read '…' today",
+    );
+    expect(storedErrorText('Error: Could not read "Ar"ben Krasniqi"')).toBe(
+      'Error: Could not read "…"',
     );
     expect(errorClassOf('TypeError: x')).toBe('TypeError');
     expect(errorClassOf('plain text reason')).toBeNull();

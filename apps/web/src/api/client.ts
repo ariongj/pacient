@@ -76,23 +76,63 @@ export async function errorCodeOf(res: Response): Promise<string | undefined> {
 const needsReauth = async (res: Response) =>
   res.status === 401 && (await errorCodeOf(res)) === 'REAUTH_REQUIRED';
 
+/**
+ * When this browser last got a new refresh token (a sign-in or a refresh, in any tab: they share
+ * the cookie). The server counts an administrator's idle time from there (ADMIN_IDLE_MINUTES), so
+ * components/AdminIdleSignOut.tsx refreshes on input when it is old and warns before it runs out.
+ */
+const LAST_REFRESH_KEY = 'pacient.session.lastRefresh';
+
+/** When the session was last refreshed or started in this browser, or 0 when unknown. */
+export function lastRefreshAt(): number {
+  try {
+    return Number(localStorage.getItem(LAST_REFRESH_KEY)) || 0;
+  } catch {
+    return 0;
+  }
+}
+
+function noteRefresh() {
+  try {
+    localStorage.setItem(LAST_REFRESH_KEY, String(Date.now()));
+  } catch {
+    /* storage unavailable: each tab refreshes on its own */
+  }
+}
+
+/** A token from a sign-in (password, two-step or passkey), or null when signed out. */
 export function setAccessToken(token: string | null) {
   accessToken = token;
+  if (token) noteRefresh();
 }
 export function setSessionExpiredHandler(handler: () => void) {
   onSessionExpired = handler;
 }
 
-export function refreshSession(): Promise<boolean> {
-  refreshInFlight ??= fetch(`${API_BASE}/auth/refresh`, { method: 'POST', credentials: 'include' })
-    .then(async (res) => {
+const refreshOnce = () =>
+  fetch(`${API_BASE}/auth/refresh`, { method: 'POST', credentials: 'include' }).then(
+    async (res) => {
       if (!res.ok) {
         accessToken = null;
         return false;
       }
       accessToken = ((await res.json()) as { accessToken: string }).accessToken;
+      noteRefresh();
       return true;
-    })
+    },
+  );
+
+/**
+ * A new access token from the refresh cookie. One at a time in this tab, and one at a time in the
+ * browser where it can tell (Web Locks): tabs share the cookie, and a second tab presenting the
+ * token the first one is exchanging would trip the server's reuse detection, which ends the
+ * session everywhere. The next one waits and sends the new cookie.
+ */
+export function refreshSession(): Promise<boolean> {
+  const locks = typeof navigator !== 'undefined' ? navigator.locks : undefined;
+  refreshInFlight ??= (
+    locks ? locks.request('pacient.session.refresh', refreshOnce) : refreshOnce()
+  )
     .catch(() => false)
     .finally(() => {
       refreshInFlight = null;

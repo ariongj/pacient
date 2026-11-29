@@ -318,6 +318,38 @@ describe('the password again for administrator accounts', () => {
     expect(denied).toHaveLength(1);
   });
 
+  it('checks at most five of a burst of guesses, and answers the right one sent last like the rest', async () => {
+    // A stolen access token, no password: 50 guesses at once, the right password last.
+    const guesser = await createUser('ADMIN', null);
+    const token = await login(guesser.email);
+    const target = await createUser('MINISTRY', null);
+    await login(target.email);
+    const guess = (password: string) =>
+      api()
+        .post(`${usersApi}/${target.id}/revoke-sessions`)
+        .set(bearer(token))
+        .set('X-Reauth-Password', encoded(password));
+    const answers = await Promise.all([
+      ...Array.from({ length: 50 }, (_, i) => guess(`wrong-guess-${i}`)),
+      guess(PASSWORD),
+    ]);
+    const right = answers.at(-1)!;
+    const incorrect = answers.filter((r) => r.body.error?.message === 'Password is incorrect');
+    expect(incorrect.length).toBeLessThanOrEqual(5);
+    expect(right.status).toBe(429);
+    for (const res of answers.filter((r) => r.status !== 401)) {
+      expect(res.status).toBe(429);
+      expect(res.body).toEqual(right.body);
+    }
+    // Nothing went through: the target is still signed in.
+    const sessions = await db
+      .select({ id: refreshTokens.id })
+      .from(refreshTokens)
+      .where(and(eq(refreshTokens.userId, target.id), isNull(refreshTokens.revokedAt)));
+    expect(sessions).toHaveLength(1);
+    expect(await auditOf('admin.user.sessions_revoked', target.id)).toHaveLength(0);
+  });
+
   it('never lets a session lift its own lockout: unlocking yourself is refused', async () => {
     const guesser = await createUser('ADMIN', null);
     const token = await login(guesser.email);

@@ -106,10 +106,13 @@ The policy lives in one place: `apps/api/src/modules/access/policy.ts`.
   it must be delivered through the notifier (`modules/notifications/notifier.ts`).
 - Login: generic error for unknown user / wrong password / locked account; timing equalised with a
   dummy hash; lockout for 15 minutes after 5 failures; per-IP rate limit on credential endpoints.
-  Each failure (password, second factor, or the password asked again) is counted in one database
-  statement, so attempts sent in parallel all count, and the lock is read again after a right
-  password or code was checked: one sent among wrong ones that locked the account meanwhile is
-  refused too.
+  Every attempt (a password, a second-factor code, or the password asked again) is counted in one
+  database statement **before** it is checked, and refused unchecked while the account is locked
+  or once five attempts since the last success are counted (that one locks the account): however
+  many are sent at once, at most five are checked per lock. A wrong one at the limit locks the
+  account; a right one clears the count – at sign-in with two-step sign-in it only gives its
+  attempt back, so wrong codes keep adding up – unless attempts checked at the same time locked
+  the account, and then it is refused like them. A failed passkey is counted after its check.
 - Rate limits are **per user** for authenticated traffic (600 requests/min) because hospital
   networks usually share one public IP; anonymous and credential endpoints fall back to per-IP
   limits sized for a facility behind NAT (100 failed sign-ins / 15 min), with per-account lockout
@@ -155,11 +158,15 @@ The policy lives in one place: `apps/api/src/modules/access/policy.ts`.
   password the same code with "Password is incorrect". The header carries the password as `b64:`
   followed by the base64 of its UTF-8 bytes, and only so: a header value holds only Latin-1
   characters (č, ć, đ, š, ž and Cyrillic could not be sent) and loses spaces at either end. Any
-  other form is refused with 400 and is not counted as a wrong password. A wrong password counts
-  toward the account lockout like one at sign-in (five lock sign-in and this check for 15 minutes,
-  429 meanwhile; counted atomically, as above), and an administrator cannot unlock their own
-  account (another administrator does, with their own password), so a stolen access token cannot
-  be used to guess the password; a confirmed one clears the count. The web app asks for the
+  other form is refused with 400 and is not counted as a wrong password. A password counts toward
+  the account lockout like one at sign-in, before it is checked (as above): five wrong ones lock
+  sign-in and this check for 15 minutes, and meanwhile every attempt is answered 429 unchecked. One
+  checked while other attempts locked the account gets the same 429 and the same audit entry
+  whether it was right or wrong, so neither the answer nor the audit trail (which administrators
+  read) tells a right password apart. An administrator cannot unlock their own account (another
+  administrator does, with their own password), so a stolen access token cannot be used to guess
+  the password: at most five guesses per 15 minutes, none of them confirmed during a lock. A
+  confirmed password clears the count. The web app asks for the
   password in one shared dialog and sends the request once more; while it is on its way the
   dialog cannot be cancelled (the action may be going through). The cookie reaches only
   `/api/v1/auth`, so outside it the browser always asks. Confirmations and wrong passwords are
@@ -178,12 +185,17 @@ The policy lives in one place: `apps/api/src/modules/access/policy.ts`.
   token). They also end on the server when nobody used them for `ADMIN_IDLE_MINUTES` (default
   30): a refresh more than that after the previous one (or the sign-in) is refused and the family
   revoked, so a browser that was closed, or a tab the browser discarded, and opened again later
-  does not come back signed in (the cookie itself lives until the 12-hour deadline). The web app
-  refreshes at least every 15 minutes while it is used (when its access token runs out, and every
-  10 minutes while the administrator types or clicks). In the browser an administrator is signed
-  out after 30 minutes without keyboard, mouse or touch input in any of their tabs, with a warning
-  and "Stay signed in" at 25 minutes; a page opened again reads the time of the last input before
-  anything else and signs out at once when it is that old, and every fresh sign-in sets it.
+  does not come back signed in (the cookie itself lives until the 12-hour deadline). So that the
+  server's 30 minutes start at the last input, the web app records the time of every refresh and
+  sign-in (shared by the administrator's tabs) and refreshes on input when that is more than a
+  minute old, when a tab is left after input, and on "Stay signed in"; refreshes are made one at a
+  time across tabs (Web Locks), since two tabs presenting the same token would trip reuse
+  detection. In the browser an administrator is signed out after 30 minutes without keyboard,
+  mouse or touch input in any of their tabs, with a warning and "Stay signed in" at 25 minutes,
+  counted from the earlier of the last input and the last refresh, so the warning always comes
+  before the server would end the session; a page opened again reads the time of the last input
+  before anything else and signs out at once when it is that old, and every fresh sign-in sets
+  it.
   Signing out for inactivity ends the session on the server (logout revokes the family). Other
   roles keep `REFRESH_TOKEN_TTL_DAYS` (7 days, extended by each refresh) and no idle sign-out: a
   clinician is never thrown out in the middle of care.

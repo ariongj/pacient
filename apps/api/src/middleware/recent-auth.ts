@@ -1,7 +1,4 @@
-import { and, eq, sql } from 'drizzle-orm';
 import type { Request, RequestHandler } from 'express';
-import { db } from '../db/client.js';
-import { users } from '../db/schema.js';
 import {
   badRequest,
   HttpError,
@@ -12,7 +9,7 @@ import {
 import { requestMeta } from '../lib/http.js';
 import { AuditAction, auditSafe } from '../modules/audit/audit.service.js';
 import { REFRESH_COOKIE } from '../modules/auth/auth.routes.js';
-import { recordFailedAttempt } from '../modules/auth/auth.service.js';
+import { clearAttempts, failedAttempt, reserveAttempt } from '../modules/auth/auth.service.js';
 import { assertRecentAuthentication } from '../modules/security/passkeys.js';
 
 /** Header the web client sends, once, after asking for the password again (ReauthDialog). */
@@ -69,18 +66,22 @@ export function reauthPasswordOf(req: Request): string | undefined {
  * once with the header. Must run after `authenticate`. A confirmed password is audited
  * (auth.reauthenticated), a wrong one as a failure.
  *
- * A wrong password counts like one at sign-in: after five the account is locked for 15 minutes
- * (sign-in and this check alike, 429 meanwhile). Each wrong password is counted in one statement,
- * so guesses sent in parallel all count, and the lock is checked again after the (slow) check of a
- * right password, so one sent among them is refused as well. Since an administrator cannot unlock
- * their own account (admin/users.routes.ts), whoever holds a stolen access token cannot use the
- * header to guess the password. A confirmed password clears the count, as a sign-in does.
+ * A password counts like one at sign-in, and BEFORE it is checked (reserveAttempt): after five
+ * wrong ones the account is locked for 15 minutes (sign-in and this check alike), and an attempt
+ * made meanwhile is answered 429 without being checked. So however many guesses are sent at once,
+ * at most five are checked per lock. One checked while other attempts locked the account gets the
+ * same 429 and the same audit entry, right or wrong, so neither the answer nor the audit trail
+ * (which administrators read) tells a right password found locked from a wrong one. Since an
+ * administrator cannot unlock their own account (admin/users.routes.ts), whoever holds a stolen
+ * access token cannot use the header to guess the password. A confirmed password clears the
+ * count, as a sign-in does.
  */
 export async function ensureRecentAuth(req: Request): Promise<void> {
   const ctx = req.auth;
   if (!ctx) throw unauthorized();
   const password = reauthPasswordOf(req);
   const refreshToken = (req.cookies as Record<string, string> | undefined)?.[REFRESH_COOKIE];
+  const path = req.baseUrl + req.path;
   const locked = async () => {
     await auditSafe({
       action: AuditAction.AUTH_REAUTHENTICATED,
@@ -89,26 +90,20 @@ export async function ensureRecentAuth(req: Request): Promise<void> {
       resourceType: 'user',
       resourceId: ctx.userId,
       meta: requestMeta(req),
-      metadata: { path: req.baseUrl + req.path, reason: 'locked' },
+      metadata: { path, reason: 'locked' },
     });
     // The lockout of sign-in (LOCKOUT_MINUTES).
     return tooManyRequests('Too many wrong passwords. Try again in 15 minutes.');
   };
-  if (password) {
-    const [account] = await db
-      .select({ locked: sql<boolean>`coalesce(${users.lockedUntil} > now(), false)` })
-      .from(users)
-      .where(eq(users.id, ctx.userId));
-    if (account?.locked) throw await locked();
-  }
+  if (password && (await reserveAttempt(ctx.userId)) === null) throw await locked();
   try {
     await assertRecentAuthentication(ctx, { password, refreshToken });
   } catch (err) {
     if (!(err instanceof HttpError)) throw err;
     if (err.code === 'REAUTH_REQUIRED') throw reauthRequired(401);
     if (!password || err.status !== 400) throw err;
-    // A wrong password: the same answer, so the dialog stays open and asks again.
-    const lockedNow = await recordFailedAttempt({ id: ctx.userId });
+    const outcome = await failedAttempt(ctx.userId);
+    if (outcome === 'locked-meanwhile') throw await locked();
     await auditSafe({
       action: AuditAction.AUTH_REAUTHENTICATED,
       actor: ctx,
@@ -116,31 +111,21 @@ export async function ensureRecentAuth(req: Request): Promise<void> {
       resourceType: 'user',
       resourceId: ctx.userId,
       meta: requestMeta(req),
-      metadata: { path: req.baseUrl + req.path, locked: lockedNow },
+      metadata: { path, locked: outcome === 'locked' },
     });
+    // A wrong password: the same answer, so the dialog stays open and asks again (the fifth one
+    // too; the next attempt gets the 429).
     throw new HttpError(401, 'REAUTH_REQUIRED', 'Password is incorrect');
   }
   if (password) {
-    // Cleared only if wrong passwords sent at the same time did not lock the account meanwhile;
-    // otherwise the right one is refused like any other attempt during the lock.
-    const [cleared] = await db
-      .update(users)
-      .set({ failedLoginAttempts: 0 })
-      .where(
-        and(
-          eq(users.id, ctx.userId),
-          sql`(${users.lockedUntil} IS NULL OR ${users.lockedUntil} <= now())`,
-        ),
-      )
-      .returning({ id: users.id });
-    if (!cleared) throw await locked();
+    if (!(await clearAttempts(ctx.userId))) throw await locked();
     await auditSafe({
       action: AuditAction.AUTH_REAUTHENTICATED,
       actor: ctx,
       resourceType: 'user',
       resourceId: ctx.userId,
       meta: requestMeta(req),
-      metadata: { path: req.baseUrl + req.path },
+      metadata: { path },
     });
   }
 }

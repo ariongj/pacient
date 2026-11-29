@@ -11,12 +11,15 @@ required. Keep at least two administrators: the last active one cannot be disabl
 
 An administrator's session ends 12 hours after signing in, however busy the day
 (`ADMIN_SESSION_HOURS`), and the browser signs an administrator out after 30 minutes without
-input, with a warning and **Stay signed in** five minutes before. What would hand someone the
-operator's powers or its customers' money asks for your password again first (**Confirm it is
-you**): inviting or changing an administrator, resetting two-step sign-in, disabling an account or
-signing it out everywhere, a new IBAN, bank, VAT rate or number or invoice prefix, publishing a
-legal text, payment reversals, credit notes and exports. Five wrong passwords there lock your
-account for 15 minutes, as at sign-in.
+input, with a warning and **Stay signed in** five minutes before. After 30 minutes without use
+the server ends an administrator's session too (`ADMIN_IDLE_MINUTES`), so a browser that was
+closed, or a tab the browser put to sleep, opens again at the sign-in page. What would hand
+someone the operator's powers or its customers' money asks for your password again first
+(**Confirm it is you**): inviting or changing an administrator, resetting two-step sign-in,
+disabling an account or signing it out everywhere, a new IBAN, bank, VAT rate or number or invoice
+prefix, publishing a legal text, payment reversals, credit notes and exports. Five wrong passwords
+there lock your account for 15 minutes, as at sign-in; meanwhile every attempt is refused, the
+right password too (another administrator can unlock it).
 
 Demo sign-in (synthetic data only): `admin@pacient.local`.
 
@@ -536,11 +539,17 @@ act on, and resolves it by itself once the condition is gone:
 | No recent database backup      | No backup reported for 26 hours (only with `OPS_HEARTBEAT_TOKEN`)                                 | `systemctl status pacienti-backup.timer`, `journalctl -u pacienti-backup`                                                                          |
 | Invoices cannot be issued      | The subscription worker could not invoice: operator settings incomplete                           | Complete **Operator settings**: the alert goes at the watchdog's next pass, the waiting invoices are issued at the worker's next run               |
 
-A stalled job's alert is raised and resolved only by an API instance that runs the job: with more
-than one instance, one that does not run it leaves the alert alone instead of resolving it at
-every pass. An instance that runs a stalled job raises its alert again at every pass; once no
-instance has raised it for an hour (the job was switched off everywhere), the watchdog resolves
-it. Open alerts are listed at the top of the **Overview**, critical first, with what to do.
+A stalled job's alert is raised by an API instance that runs the job, and resolved by one only on
+evidence that the job works: a successful run (by any instance) within its stall threshold. With
+more than one instance, one that does not run the job, or that started too recently to judge it
+(the threshold counts from its start), leaves the alert alone instead of resolving it at every
+pass. An instance that finds a job stalled raises its alert again at every pass. An alert nobody
+raises for an hour is resolved, whatever the reason: the job was switched off everywhere (or
+renamed), the only instance that runs it is gone or its watchdog hangs, or the instances that run
+it started too recently to judge it. The next instance that finds the job stalled raises it again;
+with Prometheus, `PacientApiDown` and `PacientWorkerStalled` keep reporting an instance that is
+gone or a job that stays stalled. Open alerts are listed at the top of the **Overview**, critical
+first, with what to do.
 When an alert is raised every active administrator gets an important notification and an e-mail,
 also those who turned e-mail notifications off (alerts are operations and security notices) – at
 most once per condition every 6 hours while it stays open, so a lasting problem is repeated, a

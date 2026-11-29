@@ -13,8 +13,9 @@ import { audit, AuditAction, auditSafe } from '../audit/audit.service.js';
 import { enqueueEmail } from '../email/outbox.js';
 import {
   completeLogin,
+  failedAttempt,
   mfaRequiredFor,
-  recordFailedAttempt,
+  reserveAttempt,
   revokeAllSessions,
   totpActive,
 } from './auth.service.js';
@@ -180,10 +181,12 @@ export async function completeMfaChallenge(
   const user = await loadUser(userId);
   const actor = { userId: user.id, role: user.role, facilityId: user.facilityId };
   if (!user.isActive || !user.mfaEnabledAt) throw unauthorized('Sign-in failed');
-  if (user.lockedUntil && user.lockedUntil > new Date()) {
+  const lockedOut = async () => {
     await auditSafe({ action: AuditAction.LOGIN_LOCKED, actor, outcome: 'DENIED', meta });
-    throw unauthorized('Invalid code, or the account is temporarily locked');
-  }
+    return unauthorized('Invalid code, or the account is temporarily locked');
+  };
+  // Counted before the check, like the password, so a burst of codes cannot outrun the lockout.
+  if ((await reserveAttempt(user.id)) === null) throw await lockedOut();
 
   let ok = false;
   let factor = 'totp';
@@ -206,13 +209,14 @@ export async function completeMfaChallenge(
   }
 
   if (!ok) {
-    const locked = await recordFailedAttempt(user);
+    const outcome = await failedAttempt(user.id);
+    if (outcome === 'locked-meanwhile') throw await lockedOut();
     await auditSafe({
       action: AuditAction.MFA_CHALLENGE_FAILED,
       actor,
       outcome: 'FAILURE',
       meta,
-      metadata: { factor, locked },
+      metadata: { factor, locked: outcome === 'locked' },
     });
     throw unauthorized('Invalid code, or the account is temporarily locked');
   }

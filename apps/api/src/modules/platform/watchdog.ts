@@ -56,20 +56,28 @@ const duration = (ms: number) =>
       : plural(hours(ms), 'hour');
 
 /**
- * The workers started by this process: raised when stale, resolved otherwise. A worker this
- * process does not run (switched off here, or run by another API instance only) is not decided
- * on at all: it cannot judge it, and resolving another instance's alert at every pass would make
- * the alert come and go (only an alert nobody raises any more is resolved, abandonedWorkerAlerts).
+ * The workers started by this process: raised when stale, resolved on evidence that the job
+ * works – a successful run (by any instance) within its stall threshold. A worker this process
+ * does not run (switched off here, or run by another API instance only) is not decided on at all:
+ * it cannot judge it, and resolving another instance's alert at every pass would make the alert
+ * come and go. Nor is one that is not stale only because this process started recently (its
+ * threshold counts from the start, so that a restart is not reported as a stall): a replica that
+ * restarted would otherwise resolve, at every pass until its own threshold has passed, the alert
+ * that a long-running replica raises again for a job that keeps failing everywhere. An alert
+ * nobody raises for an hour is resolved (abandonedWorkerAlerts).
  */
 export async function checkWorkers(now = new Date()): Promise<Decision[]> {
   clearWorkerStatusCache();
   const statuses = await workerStatuses({ now, fresh: true });
   return statuses
     .filter((s) => s.running && s.name !== 'watchdog')
-    .map((s) => {
+    .flatMap((s): Decision[] => {
       const key = `worker.stale:${s.name}`;
-      if (!s.stale || s.intervalSeconds === null || s.staleAfterSeconds === null) {
-        return { key, alert: null };
+      if (s.intervalSeconds === null || s.staleAfterSeconds === null) return [];
+      if (!s.stale) {
+        const succeeded =
+          s.lastOkAt !== null && now.getTime() - s.lastOkAt.getTime() <= s.staleAfterSeconds * 1000;
+        return succeeded ? [{ key, alert: null }] : [];
       }
       const since = s.lastOkAt ? `since ${s.lastOkAt.toISOString()}` : 'since the API started';
       // Only the class and code of a failure since the last success: the text stays on System
@@ -79,33 +87,37 @@ export async function checkWorkers(now = new Date()): Promise<Decision[]> {
           ? errorClassOf(s.lastError.text)
           : null;
       const error = failed ? ` Last error: ${failed} (System health › Background jobs).` : '';
-      return {
-        key,
-        alert: {
-          severity: CRITICAL_WORKERS.has(s.name) ? 'CRITICAL' : 'WARNING',
-          message:
-            `The background job "${s.name}" has had no successful run ${since} (expected every ` +
-            `${duration(s.intervalSeconds * 1000)}; stalled after ` +
-            `${duration(s.staleAfterSeconds * 1000)} without one).` +
-            `${error} Check the API log and restart the API if it does not recover.`,
+      return [
+        {
+          key,
+          alert: {
+            severity: CRITICAL_WORKERS.has(s.name) ? 'CRITICAL' : 'WARNING',
+            message:
+              `The background job "${s.name}" has had no successful run ${since} (expected every ` +
+              `${duration(s.intervalSeconds * 1000)}; stalled after ` +
+              `${duration(s.staleAfterSeconds * 1000)} without one).` +
+              `${error} Check the API log and restart the API if it does not recover.`,
+          },
         },
-      };
+      ];
     });
 }
 
 /**
- * An instance that runs a stalled job raises its alert again at every pass (every 10 minutes),
- * which moves the alert's last-seen time. An open alert that no instance has raised for this long
- * is therefore not judged stale by any instance that runs the job: the job was switched off
- * everywhere (or renamed). checkWorkers leaves it alone in a process that does not run the job,
- * so without this it would stay open for good.
+ * An alert nobody raises for an hour is resolved. An instance that finds a job stalled raises its
+ * alert again at every pass (every 10 minutes), which moves the alert's last-seen time; when no
+ * instance has done so for this long, any instance resolves it, whatever the reason: the job was
+ * switched off everywhere (or renamed), the only instance that runs it is gone or its watchdog
+ * hangs, or the instances that run it started too recently to judge it. The next instance that
+ * finds the job stalled raises it again. Without this, an alert of a job switched off everywhere
+ * would stay open for good (checkWorkers decides only on jobs this process runs and can judge).
  */
 export const ABANDONED_WORKER_ALERT_MS = 6 * WATCHDOG_INTERVAL_MS;
 
 /**
- * Resolves the open stalled-job alerts that this process did not decide on (it does not run the
- * job) and that nobody has raised for ABANDONED_WORKER_ALERT_MS. An alert another instance keeps
- * raising is never touched, so it cannot come and go.
+ * Resolves the open stalled-job alerts that this process did not decide on and that nobody has
+ * raised for ABANDONED_WORKER_ALERT_MS. An alert an instance keeps raising is never touched, so
+ * it cannot come and go.
  */
 export function abandonedWorkerAlerts(
   open: { conditionKey: string; lastSeenAt: Date }[],

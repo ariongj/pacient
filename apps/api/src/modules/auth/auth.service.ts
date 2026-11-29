@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { and, eq, gt, isNull, sql } from 'drizzle-orm';
+import { and, eq, gt, gte, isNull, sql } from 'drizzle-orm';
 import { env } from '../../config/env.js';
 import { db } from '../../db/client.js';
 import {
@@ -146,25 +146,90 @@ export type LoginResult =
   /** Password accepted; a second factor is required before any session is issued. */
   | { kind: 'mfa'; mfaToken: string; methods: SecondFactor[] };
 
+/** The account is not locked now (never locked, or its lock is over). */
+const notLocked = sql`(${users.lockedUntil} IS NULL OR ${users.lockedUntil} <= now())`;
+/** The number of the next attempt: a lock that is over starts the count again. */
+const nextAttempt = sql`CASE WHEN ${users.lockedUntil} IS NULL THEN ${users.failedLoginAttempts} + 1 ELSE 1 END`;
+const lockEnd = sql`now() + make_interval(mins => ${LOCKOUT_MINUTES})`;
+
 /**
- * Counts a failed credential (password, second factor or the password asked again) and locks the
- * account at the fifth, in one statement on the current row: concurrent wrong attempts each count.
- * (Counting from a value read before the slow password check let a burst of parallel guesses all
- * write the same count, so the lock was never reached.) The count starts again from zero with the
- * lock. Returns whether this attempt locked the account.
+ * Counts an attempt at a credential (password, second factor or the password asked again) BEFORE
+ * it is checked, in one statement on the current row, and returns its number – or null when it
+ * must be refused without checking: the account is locked, or MAX_FAILED_ATTEMPTS attempts since
+ * the last success are already counted (this one then locks the account). So however many
+ * attempts are sent at once, at most MAX_FAILED_ATTEMPTS are checked per lock: counting a wrong
+ * one only after the slow check let every guess in flight be checked before the first was counted.
+ * A right credential then clears the count (completeLogin, recent-auth) or gives its attempt back
+ * (giveBackAttempt); a wrong one calls failedAttempt.
  */
-export async function recordFailedAttempt(user: { id: string }): Promise<boolean> {
-  const reached = sql`${users.failedLoginAttempts} + 1 >= ${MAX_FAILED_ATTEMPTS}`;
+export async function reserveAttempt(userId: string): Promise<number | null> {
   const [row] = await db
     .update(users)
     .set({
-      failedLoginAttempts: sql`CASE WHEN ${reached} THEN 0 ELSE ${users.failedLoginAttempts} + 1 END`,
-      lockedUntil: sql`CASE WHEN ${reached} THEN now() + make_interval(mins => ${LOCKOUT_MINUTES}) ELSE ${users.lockedUntil} END`,
+      failedLoginAttempts: nextAttempt,
+      lockedUntil: sql`CASE WHEN ${nextAttempt} > ${MAX_FAILED_ATTEMPTS} THEN ${lockEnd} END`,
     })
-    .where(eq(users.id, user.id))
-    .returning({ attempts: users.failedLoginAttempts });
-  // Zero after the increment only when this attempt reached the limit.
-  return row?.attempts === 0;
+    .where(and(eq(users.id, userId), notLocked))
+    .returning({ attempt: users.failedLoginAttempts });
+  return row && row.attempt <= MAX_FAILED_ATTEMPTS ? row.attempt : null;
+}
+
+/**
+ * What a wrong credential, checked under an attempt reserved with reserveAttempt, did: 'locked'
+ * when the count has reached the limit (the account is now locked for LOCKOUT_MINUTES),
+ * 'locked-meanwhile' when other attempts locked it while this one was being checked, 'counted'
+ * otherwise. A right credential found locked is refused like 'locked-meanwhile', so the answer to
+ * an attempt checked during a lock never tells whether it was right.
+ */
+export type FailedAttempt = 'counted' | 'locked' | 'locked-meanwhile';
+
+export async function failedAttempt(userId: string): Promise<FailedAttempt> {
+  const [locked] = await db
+    .update(users)
+    .set({ lockedUntil: lockEnd })
+    .where(
+      and(eq(users.id, userId), gte(users.failedLoginAttempts, MAX_FAILED_ATTEMPTS), notLocked),
+    )
+    .returning({ id: users.id });
+  if (locked) return 'locked';
+  return (await isLocked(userId)) ? 'locked-meanwhile' : 'counted';
+}
+
+/**
+ * A failed credential that was not counted beforehand (a passkey): counted and, at the limit,
+ * locks the account. Returns whether the account is locked now.
+ */
+export async function recordFailedAttempt(user: { id: string }): Promise<boolean> {
+  if ((await reserveAttempt(user.id)) === null) return true;
+  return (await failedAttempt(user.id)) !== 'counted';
+}
+
+/**
+ * A right password that is not a sign-in yet (a second factor follows): its attempt is given back,
+ * so the count of earlier wrong ones stays and a wrong second factor adds to it (a right password
+ * must not clear the count, or knowing it would allow endless guesses at the code). False when
+ * other attempts locked the account while it was being checked: it is refused then like them.
+ */
+export async function giveBackAttempt(userId: string): Promise<boolean> {
+  const [row] = await db
+    .update(users)
+    .set({ failedLoginAttempts: sql`greatest(${users.failedLoginAttempts} - 1, 0)` })
+    .where(and(eq(users.id, userId), notLocked))
+    .returning({ id: users.id });
+  return Boolean(row);
+}
+
+/**
+ * A right password asked again (recent-auth): the count starts again, as after a sign-in. False
+ * when other attempts locked the account while it was being checked: it is refused then like them.
+ */
+export async function clearAttempts(userId: string): Promise<boolean> {
+  const [row] = await db
+    .update(users)
+    .set({ failedLoginAttempts: 0, lockedUntil: null })
+    .where(and(eq(users.id, userId), notLocked))
+    .returning({ id: users.id });
+  return Boolean(row);
 }
 
 /** Whether the account is locked now (read again, after a slow check of a credential). */
@@ -185,12 +250,7 @@ export async function completeLogin(userId: string, meta: RequestMeta, factors: 
   const [unlocked] = await db
     .update(users)
     .set({ failedLoginAttempts: 0, lockedUntil: null, lastLoginAt: new Date() })
-    .where(
-      and(
-        eq(users.id, userId),
-        sql`(${users.lockedUntil} IS NULL OR ${users.lockedUntil} <= now())`,
-      ),
-    )
+    .where(and(eq(users.id, userId), notLocked))
     .returning({ id: users.id });
   if (!unlocked) {
     const [u] = await db
@@ -234,32 +294,38 @@ export async function login(
   }
 
   const actor = { userId: user.id, role: user.role, facilityId: user.facilityId };
-
-  if (user.lockedUntil && user.lockedUntil > new Date()) {
+  const lockedOut = async () => {
     await auditSafe({ action: AuditAction.LOGIN_LOCKED, actor, outcome: 'DENIED', meta });
-    throw unauthorized(GENERIC_LOGIN_ERROR);
-  }
+    return unauthorized(GENERIC_LOGIN_ERROR);
+  };
+
+  // Counted before the check, so a burst of guesses gets at most MAX_FAILED_ATTEMPTS checks.
+  if ((await reserveAttempt(user.id)) === null) throw await lockedOut();
 
   const valid = await verifyPassword(user.passwordHash, password);
   if (!valid || !user.isActive) {
-    const locked = await recordFailedAttempt(user);
+    const outcome = await failedAttempt(user.id);
+    // Other attempts locked the account during the check: recorded as refused for the lock, as a
+    // right password found locked is, so the account's sign-in history does not tell them apart.
+    if (outcome === 'locked-meanwhile') throw await lockedOut();
     await auditSafe({
       action: AuditAction.LOGIN_FAILURE,
       actor,
       outcome: 'FAILURE',
       meta,
-      metadata: { reason: valid ? 'inactive_account' : 'bad_password', locked },
+      metadata: {
+        reason: valid ? 'inactive_account' : 'bad_password',
+        locked: outcome === 'locked',
+      },
     });
-    throw unauthorized(GENERIC_LOGIN_ERROR);
-  }
-  // Wrong passwords sent at the same time may have locked the account during the check: the
-  // right one among them must not get through (nor tell that it was right).
-  if (await isLocked(user.id)) {
-    await auditSafe({ action: AuditAction.LOGIN_LOCKED, actor, outcome: 'DENIED', meta });
     throw unauthorized(GENERIC_LOGIN_ERROR);
   }
 
   if (user.mfaEnabledAt) {
+    // Wrong passwords sent at the same time may have locked the account during the check: the
+    // right one among them must not get through (nor tell that it was right). completeLogin
+    // refuses it the same way.
+    if (!(await giveBackAttempt(user.id))) throw await lockedOut();
     const methods: SecondFactor[] = [];
     if (totpActive(user)) methods.push('totp');
     if ((await passkeyTotal(user.id)) > 0) methods.push('passkey');
@@ -275,8 +341,9 @@ export async function login(
 /**
  * Whether this is a platform administrator's session nobody used for ADMIN_IDLE_MINUTES: the
  * presented token was issued at the previous refresh (or at sign-in), and the web app refreshes
- * at least every 15 minutes while it is in use (when its access token runs out, and while the
- * administrator types or clicks; components/AdminIdleSignOut.tsx). The browser's idle sign-out
+ * within about a minute of the administrator's input, when a tab is left after input and on "Stay
+ * signed in", so this counts from the last input (components/AdminIdleSignOut.tsx, which warns
+ * before it runs out; it counts 30 minutes, the default). The browser's idle sign-out
  * holds only while the page stays open; this ends the session for a browser that was closed, or a
  * tab that was discarded, and opened again later – the refresh cookie lives until the 12-hour
  * deadline.

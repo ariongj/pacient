@@ -27,7 +27,8 @@ let nextPromptId = 1;
 export function ReauthDialog() {
   const [queue, setQueue] = useState<Prompt[]>([]);
   const [password, setPassword] = useState('');
-  const [wrong, setWrong] = useState(false);
+  /** How many wrong passwords this prompt got: each one gives the field the focus again. */
+  const [wrong, setWrong] = useState(0);
   const [busy, setBusy] = useState(false);
   /** A fresh dialog when the browser closed the shown one by itself (see onDialogClose). */
   const [generation, setGeneration] = useState(0);
@@ -51,7 +52,7 @@ export function ReauthDialog() {
     settle(prompt);
     setQueue((q) => q.filter((p) => p !== prompt));
     setPassword('');
-    setWrong(false);
+    setWrong(0);
   };
 
   const submit = async (e: FormEvent) => {
@@ -62,7 +63,7 @@ export function ReauthDialog() {
     try {
       const res = await prompt.retry(password);
       if (res.status === 401 && (await errorCodeOf(res)) === 'REAUTH_REQUIRED') {
-        setWrong(true);
+        setWrong((n) => n + 1);
         setPassword('');
       } else {
         finish(prompt, (p) => p.resolve(res));
@@ -126,14 +127,15 @@ function PasswordForm({
 }: {
   password: string;
   setPassword: (v: string) => void;
-  wrong: boolean;
+  wrong: number;
   busy: boolean;
   onSubmit: (e: FormEvent) => void;
   onCancel: () => void;
 }) {
   const form = useRef<HTMLFormElement>(null);
   // The password field gets the focus once the dialog is open – opening it focuses its first
-  // control, the close button, which would win over autoFocus – and again after a wrong one.
+  // control, the close button, which would win over autoFocus – and again after every wrong one
+  // (the count changes each time; the button that sent it was disabled while it was checked).
   useEffect(() => {
     const timer = window.setTimeout(
       () => form.current?.querySelector<HTMLInputElement>('input[name="reauth-password"]')?.focus(),
@@ -144,7 +146,7 @@ function PasswordForm({
   return (
     <form className="stack" onSubmit={onSubmit} ref={form}>
       <p style={{ margin: 0 }}>{t('This action needs your password again.')}</p>
-      {wrong && <Alert tone="danger" title={t('The password is not correct. Try again.')} />}
+      {wrong > 0 && <Alert tone="danger" title={t('The password is not correct. Try again.')} />}
       <TextField
         label={t('Password')}
         type="password"

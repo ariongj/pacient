@@ -70,6 +70,15 @@ export function EmailPreferencesCard() {
           ))}
         </div>
       </fieldset>
+      {user.role === 'ADMIN' && (
+        // Whatever the choice: an administrator must learn of a stalled job or a security
+        // incident even when nobody has the portal open.
+        <p className="muted">
+          {t(
+            'Operator alerts and security notices are always emailed to administrators, whatever you choose here.',
+          )}
+        </p>
+      )}
       <ErrorAlert error={mutation.error} />
       {mutation.isSuccess && <Alert tone="success" title={t('Saved')} />}
     </Card>

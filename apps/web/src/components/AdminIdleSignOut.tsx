@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { refreshSession } from '../api/client';
+import { lastRefreshAt, refreshSession } from '../api/client';
 import { readLastInput, writeLastInput } from '../auth/adminIdle';
 import { useAuth } from '../auth/AuthContext';
 import { formatTime } from '../format';
@@ -14,11 +14,12 @@ export const ADMIN_IDLE_WARNING_MS = 25 * 60_000;
 /** Input is noted at most this often (each note writes to storage). */
 const NOTE_EVERY_MS = 5_000;
 /**
- * While there is input, the session is refreshed at least this often: the server ends an
- * administrator's session that was not refreshed for 30 minutes (ADMIN_IDLE_MINUTES), and someone
- * writing a long text on one page sends no request that would refresh it.
+ * Input refreshes the session when its last refresh (in any tab) is older than this. The server
+ * ends an administrator's session whose refresh token is 30 minutes old (ADMIN_IDLE_MINUTES), so
+ * its 30 minutes must start at the last input, not at the last refresh: someone writing a long
+ * text on one page sends no request, and a hidden tab polls nothing.
  */
-const KEEP_ALIVE_MS = 10 * 60_000;
+const KEEP_ALIVE_MS = 60_000;
 const INPUT_EVENTS = ['pointerdown', 'pointermove', 'keydown', 'wheel', 'touchstart', 'scroll'];
 /**
  * Set when this page signed the administrator out for inactivity, so the sign-in page can say why
@@ -42,18 +43,24 @@ const countdown = (ms: number) => {
  * again later – a reload, a reopened browser, a tab the browser discarded – reads the last input
  * before anything else and signs out at once when it is 30 minutes old (a fresh sign-in has just
  * written it: auth/adminIdle.ts). Signing out ends the session on the server too (logout revokes
- * it). The server itself refuses to refresh an administrator's session nobody used for 30 minutes
- * (ADMIN_IDLE_MINUTES), so a closed browser cannot bring one back, and ends it 12 hours after
- * signing in whatever the activity (ADMIN_SESSION_HOURS). Placed in Layout for ADMIN only; other
- * roles are never signed out for being idle.
+ * it). The server itself refuses to refresh an administrator's session not refreshed for 30
+ * minutes (ADMIN_IDLE_MINUTES), so a closed browser cannot bring one back, and ends it 12 hours
+ * after signing in whatever the activity (ADMIN_SESSION_HOURS). So that its 30 minutes start at
+ * the last input, this page refreshes the session on input when the last refresh is a minute old
+ * (KEEP_ALIVE_MS), when the tab is left after input, and on "Stay signed in"; and it counts from
+ * the earlier of the last input and the last refresh (api/client.ts, lastRefreshAt), so the
+ * warning always comes before the server would end the session, even when refreshes fail. Placed
+ * in Layout for ADMIN only; other roles are never signed out for being idle.
  */
 export function AdminIdleSignOut() {
   const { logout } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
   const lastInput = useRef(Date.now());
-  /** When this page last refreshed the session for input (KEEP_ALIVE_MS). */
-  const keptAlive = useRef(Date.now());
+  /** When this page last tried to refresh the session for input (a failing one waits too). */
+  const attempted = useRef(0);
+  /** When the refresh this page is waiting for started (it counts as done until it fails). */
+  const refreshing = useRef<number | null>(null);
   /** Whether the warning is open; the dialog's close event must not count as an answer. */
   const warned = useRef(false);
   const signingOut = useRef(false);
@@ -65,14 +72,24 @@ export function AdminIdleSignOut() {
     path.current = location.pathname;
   }, [location.pathname]);
 
-  const note = useCallback((at: number) => {
-    lastInput.current = Math.max(lastInput.current, at);
-    writeLastInput(lastInput.current);
-    if (at - keptAlive.current >= KEEP_ALIVE_MS) {
-      keptAlive.current = at;
-      void refreshSession();
-    }
+  /** Refreshes the session when its last refresh is old (KEEP_ALIVE_MS), or now (`force`). */
+  const keepAlive = useCallback((at: number, force = false) => {
+    if (!force && at - Math.max(lastRefreshAt(), attempted.current) < KEEP_ALIVE_MS) return;
+    attempted.current = at;
+    refreshing.current = at;
+    void refreshSession().finally(() => {
+      if (refreshing.current === at) refreshing.current = null;
+    });
   }, []);
+
+  const note = useCallback(
+    (at: number, force = false) => {
+      lastInput.current = Math.max(lastInput.current, at);
+      writeLastInput(lastInput.current);
+      keepAlive(at, force);
+    },
+    [keepAlive],
+  );
 
   const signOut = useCallback(
     async (idle: boolean) => {
@@ -98,7 +115,7 @@ export function AdminIdleSignOut() {
     if (!warned.current) return;
     warned.current = false;
     setSignOutAt(null);
-    note(Date.now());
+    note(Date.now(), true);
   }, [note]);
 
   useEffect(() => {
@@ -122,12 +139,15 @@ export function AdminIdleSignOut() {
     const check = () => {
       const at = Date.now();
       lastInput.current = Math.max(lastInput.current, readLastInput());
-      const idle = at - lastInput.current;
+      // The server counts from the last refresh: never warn later than it would end the session.
+      const refreshed = Math.max(lastRefreshAt(), refreshing.current ?? 0);
+      const since = refreshed ? Math.min(lastInput.current, refreshed) : lastInput.current;
+      const idle = at - since;
       if (idle >= ADMIN_IDLE_MS) {
         void signOut(true);
       } else if (idle >= ADMIN_IDLE_WARNING_MS) {
         warned.current = true;
-        setSignOutAt(lastInput.current + ADMIN_IDLE_MS);
+        setSignOutAt(since + ADMIN_IDLE_MS);
         setNow(at);
       } else if (warned.current) {
         // Someone answered in another tab.
@@ -135,21 +155,28 @@ export function AdminIdleSignOut() {
         setSignOutAt(null);
       }
     };
-    const onVisible = () => {
-      if (document.visibilityState === 'visible') check();
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        check();
+      } else if (lastInput.current > lastRefreshAt()) {
+        // Left after input: the server's 30 minutes start now. In a task of its own, which a tab
+        // being closed (hidden as it unloads) never runs: a refresh it started could lose the new
+        // cookie, and the old one would then end the session in the other tabs.
+        window.setTimeout(() => keepAlive(Date.now(), true), 0);
+      }
     };
     for (const e of INPUT_EVENTS)
       window.addEventListener(e, onInput, { passive: true, capture: true });
     window.addEventListener('storage', check);
-    document.addEventListener('visibilitychange', onVisible);
+    document.addEventListener('visibilitychange', onVisibility);
     const timer = window.setInterval(check, 1_000);
     return () => {
       for (const e of INPUT_EVENTS) window.removeEventListener(e, onInput, { capture: true });
       window.removeEventListener('storage', check);
-      document.removeEventListener('visibilitychange', onVisible);
+      document.removeEventListener('visibilitychange', onVisibility);
       window.clearInterval(timer);
     };
-  }, [note, signOut]);
+  }, [keepAlive, note, signOut]);
 
   return (
     <Dialog open={signOutAt !== null} onClose={stay} title={t('Are you still there?')}>

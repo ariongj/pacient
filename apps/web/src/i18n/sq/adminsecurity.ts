@@ -32,4 +32,7 @@ export const adminsecurity: Record<string, string> = {
   // An administrator's account history: deploy/recover-admin.sh.
   'Recovered on the server by the owner of the installation':
     'Rikuperuar në server nga pronari i instalimit',
+  // Account page, email notifications: administrators get these whatever they choose.
+  'Operator alerts and security notices are always emailed to administrators, whatever you choose here.':
+    'Sinjalizimet e operatorit dhe njoftimet e sigurisë u dërgohen gjithmonë me email administratorëve, çfarëdo që të zgjidhni këtu.',
 };

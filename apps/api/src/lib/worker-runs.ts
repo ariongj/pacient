@@ -96,12 +96,19 @@ export function maskIdentifiers(text: string): string {
 }
 
 /**
- * Quoted text in an error message: the values it echoes, e.g. PostgreSQL's
- * `invalid input syntax for type integer: "…"` or JavaScript's `(reading '…')`. A single quote
- * counts only at a word boundary, so that "can't" is left alone.
+ * Quoted text in an error message: the values it echoes, e.g. JavaScript's `(reading '…')`. A
+ * value is quoted as it is, so it may hold newlines and the quote itself: a quote runs to the
+ * last closing quote of its kind (across lines), and whatever lies between two quoted values goes
+ * with them – better than leaving the tail of a name. A single quote counts only at a word
+ * boundary, so that "can't" is left alone. Removed before the text is put on one line.
  */
-const QUOTED = /"[^"\n]*"|“[^”\n]*”|‘[^’\n]*’|«[^»\n]*»|`[^`\n]*`|(?<!\w)'[^'\n]*'(?!\w)/g;
+const QUOTED = /"[\s\S]*"|“[\s\S]*”|‘[\s\S]*’|«[\s\S]*»|`[\s\S]*`|(?<!\w)'[\s\S]*'(?!\w)/g;
 const unquoted = (text: string) => text.replace(QUOTED, (m) => `${m[0]}…${m[m.length - 1]}`);
+/**
+ * PostgreSQL puts the value it echoes last, quoted after ': ' (`invalid input syntax for type
+ * integer: "…"`) and not escaped, so everything from that quote to the end goes.
+ */
+const withoutEchoedValue = (message: string) => message.replace(/:\s*["“‘«`'][\s\S]*$/, ': "…"');
 
 /** The class of an error ('DatabaseError', 'TypeError'), never a text of its own. */
 function className(err: Error): string {
@@ -147,9 +154,10 @@ const QUERY_FAILED = 'DrizzleQueryError: a database query failed';
  *
  * - A failed query (drizzle's DrizzleQueryError, whose message is the SQL and every bound value –
  *   patients' names among them) is replaced by its cause. For PostgreSQL's own error that is the
- *   class, the SQLSTATE code and the message with quoted values and numbers removed (it echoes
- *   values: `invalid input syntax for type integer: "…"`), with the constraint, table and column
- *   names. pg's detail ("Key (email)=(…) already exists"), hint and context are left out.
+ *   class, the SQLSTATE code and the message with quoted text and numbers removed – everything
+ *   from a quote after ': ' to the end, where pg echoes the value (`invalid input syntax for type
+ *   integer: "…"`) – with the constraint, table and column names. pg's detail ("Key (email)=(…)
+ *   already exists"), hint and context are left out.
  * - Any other error: its class (with Node's code of a system error, e.g. ECONNREFUSED) and its
  *   message with quoted text and any failed query it repeats removed.
  *
@@ -161,7 +169,7 @@ export function errorText(err: unknown): string {
     return err.cause === undefined || err.cause === null ? QUERY_FAILED : errorText(err.cause);
   }
   if (isPgError(err)) {
-    const message = unquoted(err.message).replace(/\d+/g, '…');
+    const message = unquoted(withoutEchoedValue(err.message)).replace(/\d+/g, '…');
     const names = (['constraint', 'table', 'column'] as const)
       .map((kind) => {
         const name = schemaName(err[kind]);

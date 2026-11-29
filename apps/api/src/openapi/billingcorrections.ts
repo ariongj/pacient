@@ -1,4 +1,5 @@
 import { date, dateTime, int, obj, op, q, str, uuid, type ModuleOperation } from './modules.js';
+import { REAUTH_PARAMS, REAUTH_RESPONSES } from './reauth.js';
 
 /**
  * OpenAPI entries: payment reversals, credit notes and exports for the accountant (/admin, /subscription).
@@ -28,11 +29,11 @@ const csv = (file: string, summary: string) =>
   op('get', `/admin/exports/${file}`, T, summary, {
     access: ADMIN,
     description: `${REAUTH} UTF-8 with a byte order mark, comma-separated, every cell quoted; text that a spreadsheet would run as a formula is kept as text. Amounts in euros with a decimal point, dates as calendar days in Kosovo. Audited as billing.exported with the export and its period only.`,
-    params: period,
+    params: [...period, ...REAUTH_PARAMS],
     responses: {
       '200': 'text/csv',
       '400': 'Invalid period',
-      '401': 'REAUTH_REQUIRED',
+      ...REAUTH_RESPONSES,
     },
   });
 
@@ -44,17 +45,19 @@ export const BILLINGCORRECTIONS_OPERATIONS: ModuleOperation[] = [
   }),
   op('post', '/admin/payments/{id}/reverse', T, 'Reverse a payment', {
     access: ADMIN,
+    params: REAUTH_PARAMS,
     description: `${REAUTH} The payment stays on record, marked reversed with the reason. A settled invoice that is no longer paid in full opens again – refunds recorded on it are money going back out, so it is owed again for what the facility really kept; an active subscription with an invoice then overdue is past due again (the grace period counts from the oldest overdue due date) – never suspended directly – and its directors are told and the invoice is e-mailed as an overdue reminder, also when they were told of that past-due period before. A subscription already past due keeps its grace period. Audited as billing.payment_reversed.`,
     body: obj({ reason }, ['reason']),
     responses: {
       '200': 'The invoice’s account',
-      '401': 'REAUTH_REQUIRED',
+      ...REAUTH_RESPONSES,
       '404': 'No such payment',
       '409': 'Already reversed',
     },
   }),
   op('post', '/admin/invoices/{id}/credit-notes', T, 'Issue a credit note', {
     access: ADMIN,
+    params: REAUTH_PARAMS,
     description: `${REAUTH} For at most the invoice total less earlier credit notes (VAT included). Numbered without gaps per calendar year in Kosovo (<prefix>-CN-2026-00001); issuer and customer copied from the invoice, VAT split at the invoice's rate. Settles an open invoice when it brings the balance to 0 (method CREDIT_NOTE); on a paid invoice the amount is to be refunded outside Pacient. E-mailed to the facility's billing addresses and directors; the directors are notified. Audited as billing.credit_note_issued.`,
     body: obj({ amountCents: int({ minimum: 1, maximum: 100_000_000 }), reason }, [
       'amountCents',
@@ -62,12 +65,13 @@ export const BILLINGCORRECTIONS_OPERATIONS: ModuleOperation[] = [
     ]),
     responses: {
       '201': 'The credit note',
-      '401': 'REAUTH_REQUIRED',
+      ...REAUTH_RESPONSES,
       '409': 'Voided invoice, or more than is left to credit',
     },
   }),
   op('post', '/admin/invoices/{id}/refunds', T, 'Record a refund', {
     access: ADMIN,
+    params: REAUTH_PARAMS,
     description: `${REAUTH} A refund made outside Pacient (by bank transfer) of money received and credited beyond the invoice total: amountCents (default: everything still to refund) of at most what is to refund, the day it was made (refundedAt; default now, not in the future) and the bank reference. Kept as a note in the subscription history; the invoice and its payments do not change. "To refund" goes down by it, and the facility's directors see when it was refunded. Audited as billing.subscription.changed (event REFUND_RECORDED).`,
     body: obj({
       amountCents: int({ minimum: 1, maximum: 100_000_000 }),
@@ -77,7 +81,7 @@ export const BILLINGCORRECTIONS_OPERATIONS: ModuleOperation[] = [
     responses: {
       '200': 'The invoice’s account',
       '400': 'A date in the future or before the invoice',
-      '401': 'REAUTH_REQUIRED',
+      ...REAUTH_RESPONSES,
       '409': 'Nothing to refund, or more than is to refund',
     },
   }),

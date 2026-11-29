@@ -12,6 +12,7 @@ import {
   type ModuleOperation,
 } from './modules.js';
 import { billingProfileBody } from './billingdocs.js';
+import { REAUTH_PARAMS, REAUTH_RESPONSES } from './reauth.js';
 
 /** OpenAPI entries: plans, facilities' subscriptions, their history, invoices and payments. */
 export const SUBSCRIPTIONS_TAGS = [
@@ -226,10 +227,11 @@ export const SUBSCRIPTIONS_OPERATIONS: ModuleOperation[] = [
     access: ADMIN,
     description:
       'Needs the password again in the X-Reauth-Password header, or a sign-in within the last 10 minutes (otherwise 401 REAUTH_REQUIRED). Only for an invoice without payments (also reversed ones) or credit notes, issued in the current month in Kosovo and not yet e-mailed to the customer; otherwise 409 – issue a credit note instead. Its e-mails still waiting to be sent are withdrawn (outbox status CANCELLED) in the same transaction: a voided invoice is never sent. Invoices are never deleted. Afterwards the subscription’s standing is checked as after a payment.',
+    params: REAUTH_PARAMS,
     body: reasonBody,
     responses: {
       '200': 'The invoice',
-      '401': 'REAUTH_REQUIRED',
+      ...REAUTH_RESPONSES,
       '409': 'Not open, or no longer voidable: issue a credit note instead',
     },
   }),

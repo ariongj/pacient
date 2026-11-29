@@ -26,6 +26,7 @@ export const srBillingcorrections: Record<string, string> = {
   'Invoice status': 'Status fakture',
   'Paid amount': 'Plaćeno',
   'Credited amount': 'Odobreno',
+  'Refunded amount': 'Vraćeno',
   Balance: 'Preostalo za plaćanje',
   'Settled on': 'Izmirena dana',
   'Voided on': 'Poništena dana',

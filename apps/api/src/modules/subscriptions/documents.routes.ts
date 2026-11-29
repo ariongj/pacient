@@ -7,7 +7,7 @@ import { toLocale, type Locale } from '../../i18n/index.js';
 import { conflict, forbidden, notFound } from '../../lib/errors.js';
 import { parse, requestMeta, requireAuth } from '../../lib/http.js';
 import { audit, AuditAction } from '../audit/audit.service.js';
-import { billingAttachment, queueBillingDocument } from './billing-documents.js';
+import { billingAttachment, PAID_NOT_SENT, queueBillingDocument } from './billing-documents.js';
 
 /**
  * Invoice and credit note PDFs, and sending them again. Round 2, builder B1 (uses
@@ -79,6 +79,9 @@ async function deliveriesWhere(where: SQL) {
     sentAt: r.sentAt,
     attempts: r.attempts,
     lastError: r.lastError,
+    // Why a message was withdrawn, as a code the web can rely on (the text may be reworded).
+    withdrawnReason:
+      r.status !== 'CANCELLED' ? null : r.lastError === PAID_NOT_SENT ? 'PAID' : 'VOIDED',
   }));
 }
 

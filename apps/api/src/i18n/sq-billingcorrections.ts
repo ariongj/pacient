@@ -26,6 +26,7 @@ export const sqBillingcorrections: Record<string, string> = {
   'Invoice status': 'Statusi i faturës',
   'Paid amount': 'E paguar',
   'Credited amount': 'E kredituar',
+  'Refunded amount': 'E rimbursuar',
   Balance: 'Mbetja për pagesë',
   'Settled on': 'E shlyer më',
   'Voided on': 'E anuluar më',

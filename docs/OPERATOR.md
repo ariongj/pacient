@@ -363,8 +363,9 @@ amounts are euros with a decimal point (149.00, -50.00). Text that a spreadsheet
 formula (starting with `=`, `+`, `-` or `@`) is kept as text with a leading apostrophe. Column
 headers follow your language, except in the sales book.
 
-Refunds recorded on invoices are not in these files (they are money given back outside Pacient,
-in the bank's records); the invoices file shows what was paid and credited on each invoice.
+The invoices file shows, for each invoice, what was paid, credited and refunded, and the balance
+(total − paid − credited + refunded). The refunds themselves are money given back outside Pacient,
+in the bank's records, and are not rows of the payments file.
 
 The files hold business data of the operator's customers only – never anything about patients.
 Each download asks for your password again and is recorded in the administrative audit with the

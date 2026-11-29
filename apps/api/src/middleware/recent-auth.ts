@@ -97,7 +97,7 @@ export async function ensureRecentAuth(req: Request): Promise<void> {
   };
   if (password && (await reserveAttempt(ctx.userId)) === null) throw await locked();
   try {
-    await assertRecentAuthentication(ctx, { password, refreshToken });
+    await assertRecentAuthentication(ctx, { password, refreshToken, counted: false });
   } catch (err) {
     if (!(err instanceof HttpError)) throw err;
     if (err.code === 'REAUTH_REQUIRED') throw reauthRequired(401);

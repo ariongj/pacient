@@ -291,7 +291,8 @@ describe('agreements and requests', () => {
         locale: 'en',
         title: 'Terms',
         body: 'Test terms that are long enough.',
-        publishedAt: new Date(),
+        // A draft: a published text would stay public for every later test file (published texts
+        // cannot be deleted), and the acceptance rows only need a document to point at.
       })
       .returning();
     const acceptance = {

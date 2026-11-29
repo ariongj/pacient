@@ -109,18 +109,26 @@ export function setSessionExpiredHandler(handler: () => void) {
   onSessionExpired = handler;
 }
 
+/**
+ * A refresh that hangs (a half-open connection) gives up like one that cannot reach the server, so
+ * the cross-tab lock below is always released and no other tab waits on it.
+ */
+const REFRESH_TIMEOUT_MS = 20_000;
+
 const refreshOnce = () =>
-  fetch(`${API_BASE}/auth/refresh`, { method: 'POST', credentials: 'include' }).then(
-    async (res) => {
-      if (!res.ok) {
-        accessToken = null;
-        return false;
-      }
-      accessToken = ((await res.json()) as { accessToken: string }).accessToken;
-      noteRefresh();
-      return true;
-    },
-  );
+  fetch(`${API_BASE}/auth/refresh`, {
+    method: 'POST',
+    credentials: 'include',
+    signal: AbortSignal.timeout(REFRESH_TIMEOUT_MS),
+  }).then(async (res) => {
+    if (!res.ok) {
+      accessToken = null;
+      return false;
+    }
+    accessToken = ((await res.json()) as { accessToken: string }).accessToken;
+    noteRefresh();
+    return true;
+  });
 
 /**
  * A new access token from the refresh cookie. One at a time in this tab, and one at a time in the

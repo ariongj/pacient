@@ -2,6 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { and, eq, ne } from 'drizzle-orm';
 import { db, type Executor } from '../../db/client.js';
 import { mfaRecoveryCodes, supportTickets, users, webauthnCredentials } from '../../db/schema.js';
+import { shownFailedAttempts } from '../auth/auth.service.js';
 
 /**
  * IT support desk (blueprint §3 roles): account and access problems of a facility's staff.
@@ -86,7 +87,7 @@ export function accountView(u: typeof users.$inferSelect, now = new Date()) {
     activated: u.passwordHash !== null,
     locked: Boolean(u.lockedUntil && u.lockedUntil > now),
     lockedUntil: u.lockedUntil,
-    failedLoginAttempts: u.failedLoginAttempts,
+    failedLoginAttempts: shownFailedAttempts(u.failedLoginAttempts, u.lockedUntil, now),
     twoStepEnabled: u.mfaEnabledAt !== null,
     lastLoginAt: u.lastLoginAt,
   };

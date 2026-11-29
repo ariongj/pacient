@@ -45,7 +45,7 @@ export type BillingProfileInput = Omit<BillingProfile, 'facilityId' | 'updatedAt
 export type DeliveryKind = 'ISSUED' | 'REMINDER' | 'RESEND';
 /**
  * CANCELLED: withdrawn before it went out, because the invoice was voided or – an overdue
- * reminder – paid in the meantime (lastError says which).
+ * reminder – paid in the meantime (withdrawnReason says which).
  */
 export type DeliveryStatus = 'PENDING' | 'SENDING' | 'SENT' | 'FAILED' | 'CANCELLED';
 
@@ -60,6 +60,8 @@ export interface BillingDelivery {
   sentAt: string | null;
   attempts: number;
   lastError: string | null;
+  /** Why a CANCELLED message was withdrawn; null otherwise. */
+  withdrawnReason: 'VOIDED' | 'PAID' | null;
 }
 
 export interface MyDocuments {
@@ -201,12 +203,12 @@ export const deliveryKindLabel = (k: DeliveryKind) =>
     RESEND: t('Sent again'),
   })[k] ?? k;
 
-/** Why an overdue reminder was withdrawn when its invoice was paid before it went out (API). */
-const PAID_NOT_SENT = 'Not sent: the invoice was paid in the meantime';
-
 /** A message's state; a withdrawn one says why (voided, or a reminder of an invoice paid since). */
-export const deliveryStatusLabel = (s: DeliveryStatus, lastError?: string | null) =>
-  s === 'CANCELLED' && lastError === PAID_NOT_SENT
+export const deliveryStatusLabel = (
+  s: DeliveryStatus,
+  withdrawnReason?: 'VOIDED' | 'PAID' | null,
+) =>
+  s === 'CANCELLED' && withdrawnReason === 'PAID'
     ? t('Not sent – the invoice was paid in the meantime')
     : ({
         PENDING: t('Waiting to be sent'),

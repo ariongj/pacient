@@ -5,7 +5,7 @@ import { db, type Executor } from '../../db/client.js';
 import { mfaRecoveryCodes, oneTimeTokens, users, webauthnCredentials } from '../../db/schema.js';
 import { badRequest, conflict, forbidden, unauthorized } from '../../lib/errors.js';
 import type { AuthContext, RequestMeta } from '../../lib/http.js';
-import { hashPassword, verifyPassword } from '../../lib/password.js';
+import { hashPassword } from '../../lib/password.js';
 import { open, seal } from '../../lib/secret-box.js';
 import { generateOpaqueToken, hashToken, verifyMfaChallenge } from '../../lib/tokens.js';
 import { generateTotpSecret, otpauthUrl, verifyTotp } from '../../lib/totp.js';
@@ -18,6 +18,7 @@ import {
   reserveAttempt,
   revokeAllSessions,
   totpActive,
+  verifyCountedPassword,
 } from './auth.service.js';
 
 async function hasPasskey(userId: string) {
@@ -128,9 +129,9 @@ export async function disableMfa(
   if (mfaRequiredFor(ctx.role) && !keepsPasskey)
     throw forbidden('Two-step sign-in is mandatory for staff accounts');
   if (!totpActive(user)) throw badRequest('Two-step sign-in is not enabled');
-  if (!user.passwordHash || !(await verifyPassword(user.passwordHash, password))) {
-    throw badRequest('Password is incorrect');
-  }
+  await verifyCountedPassword(ctx.userId, user.passwordHash, password, () =>
+    badRequest('Password is incorrect'),
+  );
   if (!(await consumeTotp(user, code))) throw badRequest('The code is not valid');
   await db
     .update(users)

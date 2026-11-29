@@ -10,7 +10,7 @@ import {
   users,
   webauthnCredentials,
 } from '../../db/schema.js';
-import { badRequest, unauthorized } from '../../lib/errors.js';
+import { badRequest, tooManyRequests, unauthorized } from '../../lib/errors.js';
 import type { AuthContext, RequestMeta } from '../../lib/http.js';
 import { getDummyHash, hashPassword, verifyPassword } from '../../lib/password.js';
 import { maskPhone } from '../../lib/phone.js';
@@ -230,6 +230,42 @@ export async function clearAttempts(userId: string): Promise<boolean> {
     .where(and(eq(users.id, userId), notLocked))
     .returning({ id: users.id });
   return Boolean(row);
+}
+
+/**
+ * The failed attempts to show on an account: attempts are counted before they are checked, so the
+ * count can pass the limit by attempts refused unchecked, and it stays after a lock has run out
+ * until the next attempt starts it again. Shown: at most the limit, and none once the lock is over.
+ */
+export const shownFailedAttempts = (
+  count: number,
+  lockedUntil: Date | null,
+  now = new Date(),
+): number => (lockedUntil && lockedUntil <= now ? 0 : Math.min(count, MAX_FAILED_ATTEMPTS));
+
+/** The answer to a password check while the account is locked (sign-in's LOCKOUT_MINUTES). */
+export const LOCKED_MESSAGE = 'Too many wrong passwords. Try again in 15 minutes.';
+
+/**
+ * Checks the password of a signed-in user exactly as sign-in counts it: the attempt is counted
+ * BEFORE the slow check, at most five are checked per lock, and a password checked while other
+ * attempts locked the account is refused like a wrong one. So no in-session password check
+ * (changing the password, passkey settings, turning two-step sign-in off) can be used to guess the
+ * password with a stolen access token. Throws 429 while locked and `wrong()` for a wrong password;
+ * a right one clears the count, as a sign-in does.
+ */
+export async function verifyCountedPassword(
+  userId: string,
+  passwordHash: string | null,
+  password: string,
+  wrong: () => Error,
+): Promise<void> {
+  if ((await reserveAttempt(userId)) === null) throw tooManyRequests(LOCKED_MESSAGE);
+  if (!passwordHash || !(await verifyPassword(passwordHash, password))) {
+    if ((await failedAttempt(userId)) === 'locked-meanwhile') throw tooManyRequests(LOCKED_MESSAGE);
+    throw wrong();
+  }
+  if (!(await clearAttempts(userId))) throw tooManyRequests(LOCKED_MESSAGE);
 }
 
 /** Whether the account is locked now (read again, after a slow check of a credential). */
@@ -492,9 +528,9 @@ export async function changePassword(
   meta: RequestMeta,
 ) {
   const [user] = await db.select().from(users).where(eq(users.id, ctx.userId));
-  if (!user?.passwordHash || !(await verifyPassword(user.passwordHash, currentPassword))) {
-    throw badRequest('Current password is incorrect');
-  }
+  await verifyCountedPassword(ctx.userId, user?.passwordHash ?? null, currentPassword, () =>
+    badRequest('Current password is incorrect'),
+  );
   if (currentPassword === newPassword)
     throw badRequest('New password must differ from the current one');
   await db

@@ -113,6 +113,14 @@ The policy lives in one place: `apps/api/src/modules/access/policy.ts`.
   account; a right one clears the count – at sign-in with two-step sign-in it only gives its
   attempt back, so wrong codes keep adding up – unless attempts checked at the same time locked
   the account, and then it is refused like them. A failed passkey is counted after its check.
+  The same counting covers every password asked inside a session – the password asked again for
+  sensitive actions, changing the password, the passkey settings and turning two-step sign-in
+  off – so none of them can be used to guess the password with a stolen access token. Attempts in
+  flight count whatever their outcome: sending the right password six times at once, or twice
+  after four typos, locks the account like wrong ones would (accepted: it cannot be told apart
+  from a guessing burst without telling the attacker which attempt was right). The failed-attempt
+  count shown to administrators and IT support stops at five and is shown as none once a lock is
+  over.
 - Rate limits are **per user** for authenticated traffic (600 requests/min) because hospital
   networks usually share one public IP; anonymous and credential endpoints fall back to per-IP
   limits sized for a facility behind NAT (100 failed sign-ins / 15 min), with per-account lockout

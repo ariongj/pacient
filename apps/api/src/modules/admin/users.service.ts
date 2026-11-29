@@ -32,6 +32,7 @@ import {
   type Role,
 } from '../../db/schema.js';
 import { badRequest, conflict, notFound } from '../../lib/errors.js';
+import { shownFailedAttempts } from '../auth/auth.service.js';
 
 /** Roles that belong to a facility (the database enforces the same rule). */
 export const FACILITY_ROLES: Role[] = [
@@ -134,7 +135,7 @@ export function accountDetail(r: AccountRow, now = new Date()) {
     ...accountSummary(r, now),
     specialty: r.specialty,
     licenseNumber: r.licenseNumber,
-    failedLoginAttempts: r.failedLoginAttempts,
+    failedLoginAttempts: shownFailedAttempts(r.failedLoginAttempts, r.lockedUntil, now),
     passwordChangedAt: r.passwordChangedAt,
   };
 }

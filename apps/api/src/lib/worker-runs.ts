@@ -109,6 +109,8 @@ const unquoted = (text: string) => text.replace(QUOTED, (m) => `${m[0]}…${m[m.
  * integer: "…"`) and not escaped, so everything from that quote to the end goes.
  */
 const withoutEchoedValue = (message: string) => message.replace(/:\s*["“‘«`'][\s\S]*$/, ': "…"');
+/** A quoted identifier in a PostgreSQL message (table, constraint, column). */
+const PG_IDENTIFIER = /"[^"]*"/g;
 
 /** The class of an error ('DatabaseError', 'TypeError'), never a text of its own. */
 function className(err: Error): string {
@@ -169,7 +171,12 @@ export function errorText(err: unknown): string {
     return err.cause === undefined || err.cause === null ? QUERY_FAILED : errorText(err.cause);
   }
   if (isPgError(err)) {
-    const message = unquoted(withoutEchoedValue(err.message)).replace(/\d+/g, '…');
+    // Once the echoed value is cut off, what pg still quotes are schema names, which never hold a
+    // quote themselves: each is cleared on its own, so the words between them ("violates foreign
+    // key constraint") stay.
+    const message = withoutEchoedValue(err.message)
+      .replace(PG_IDENTIFIER, '"…"')
+      .replace(/\d+/g, '…');
     const names = (['constraint', 'table', 'column'] as const)
       .map((kind) => {
         const name = schemaName(err[kind]);

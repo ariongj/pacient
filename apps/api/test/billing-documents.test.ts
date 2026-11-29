@@ -835,6 +835,10 @@ describe('e-mailing billing documents', () => {
       'CANCELLED',
       'CANCELLED',
     ]);
+    // The web labels a withdrawn message by this code, not by the wording of lastError.
+    expect(
+      listed.body.items.map((d: { withdrawnReason: string | null }) => d.withdrawnReason),
+    ).toEqual(['VOIDED', 'VOIDED']);
     expect((await adminGet(`/invoices/${invoice.id}`)).body).toMatchObject({
       sentAt: null,
       sending: false,
@@ -1048,6 +1052,7 @@ describe('e-mailing billing documents', () => {
         kind: 'REMINDER',
         status: 'CANCELLED',
         lastError: 'Not sent: the invoice was paid in the meantime',
+        withdrawnReason: 'PAID',
       }),
     );
     // A copy sent on request still goes out: it says the invoice is paid.

@@ -141,7 +141,7 @@ describe('recordRun', () => {
         ),
       );
       expect((await lastRun('registers', since)).error).toBe(
-        'DatabaseError 23502: null value in column "…" violates not-null constraint ' +
+        'DatabaseError 23502: null value in column "…" of relation "…" violates not-null constraint ' +
           '(table ops_heartbeats, column name)',
       );
 

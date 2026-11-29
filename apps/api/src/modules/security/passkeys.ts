@@ -20,6 +20,7 @@ import {
   mfaRequiredFor,
   recordFailedAttempt,
   totpActive,
+  verifyCountedPassword,
 } from '../auth/auth.service.js';
 import { notifyUsers } from '../notifications/notifications.service.js';
 
@@ -91,10 +92,20 @@ async function loadUser(userId: string) {
  */
 export async function assertRecentAuthentication(
   ctx: AuthContext,
-  opts: { password?: string; refreshToken?: string },
+  /**
+   * `counted: false` only for a caller that counts the attempt itself (recent-auth's
+   * ensureRecentAuth); every other password check here is counted like a sign-in.
+   */
+  opts: { password?: string; refreshToken?: string; counted?: boolean },
 ) {
   if (opts.password) {
     const user = await loadUser(ctx.userId);
+    if (opts.counted !== false) {
+      await verifyCountedPassword(ctx.userId, user.passwordHash, opts.password, () =>
+        badRequest('Password is incorrect'),
+      );
+      return;
+    }
     if (!user.passwordHash || !(await verifyPassword(user.passwordHash, opts.password))) {
       throw badRequest('Password is incorrect');
     }

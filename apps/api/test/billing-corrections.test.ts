@@ -1139,6 +1139,7 @@ describe('exports for the accountant', () => {
     expect(col('Invoice status')).toBe('Open');
     expect(col('Paid amount')).toBe('20.00');
     expect(col('Credited amount')).toBe('11.80');
+    expect(col('Refunded amount')).toBe('0.00');
     expect(col('Balance')).toBe('86.20');
 
     const payments = parseCsv((await exportCsv('payments.csv')).body as string);

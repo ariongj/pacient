@@ -181,6 +181,8 @@ billingExportsRouter.get('/invoices.csv', (req, res) =>
         h('Invoice status'),
         h('Paid amount'),
         h('Credited amount'),
+        // Money paid back: the balance is total − paid − credited + refunded.
+        h('Refunded amount'),
         h('Balance'),
         h('Settled on'),
         h('Voided on'),
@@ -207,6 +209,7 @@ billingExportsRouter.get('/invoices.csv', (req, res) =>
           h(STATUS[i.status] ?? i.status),
           euros(a.paidCents),
           euros(a.creditedCents),
+          euros(a.refundedCents),
           euros(a.balanceCents),
           i.status === 'PAID' ? day(i.paidAt) : '',
           day(i.voidedAt),

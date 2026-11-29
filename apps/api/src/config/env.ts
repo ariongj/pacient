@@ -14,10 +14,11 @@ const EnvSchema = z.object({
    */
   ADMIN_SESSION_HOURS: z.coerce.number().int().min(1).max(72).default(12),
   /**
-   * …and ends when it was not refreshed for this many minutes (the web app refreshes at least
-   * every 15 minutes while it is in use, so at least 20).
+   * …and ends when it was not refreshed for this many minutes. The web app refreshes about a
+   * minute after input, when the tab is hidden and on "Stay signed in", and warns at 25 of its 30
+   * minutes: below 30 the server would end a session before that warning, so 30 is the minimum.
    */
-  ADMIN_IDLE_MINUTES: z.coerce.number().int().min(20).max(720).default(30),
+  ADMIN_IDLE_MINUTES: z.coerce.number().int().min(30).max(720).default(30),
   CORS_ORIGINS: z
     .string()
     .default('http://localhost:5173')

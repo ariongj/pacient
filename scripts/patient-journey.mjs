@@ -1184,7 +1184,8 @@ await as(
       .first()
       .click();
     const d = subDialog(page);
-    await d.getByLabel(/^National ID/).fill(`1975${stamp.slice(-6)}`);
+    // Never the journey patient's own number (19 + stamp): a different prefix on the same stamp.
+    await d.getByLabel(/^National ID/).fill(`28${stamp}`);
     await d.getByLabel(/^Sex/).selectOption('MALE');
     await d.getByLabel(/^First name/).fill('Besnik');
     await d.getByLabel(/^Last name/).fill(`Emergency${stamp.slice(-5)}`);

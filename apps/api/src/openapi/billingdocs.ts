@@ -100,7 +100,7 @@ export const BILLINGDOCS_OPERATIONS: ModuleOperation[] = [
   op('get', '/admin/invoices/{id}/deliveries', T, 'Who an invoice was e-mailed to', {
     access: ADMIN,
     description:
-      'Each message: why (ISSUED, REMINDER, RESEND), to which address, when it was queued and by whom, and its outbox status (sent, waiting, failed, or CANCELLED: not sent because the invoice was voided while it waited).',
+      'Each message: why (ISSUED, REMINDER, RESEND), to which address, when it was queued and by whom, and its outbox status (sent, waiting, failed, or CANCELLED: not sent because the invoice was voided while it waited, or – an overdue reminder – paid while it waited; lastError says which). A billing e-mail is written when it is sent, from the document as it is then.',
   }),
   op('get', '/admin/credit-notes/{id}/deliveries', T, 'Who a credit note was e-mailed to', {
     access: ADMIN,

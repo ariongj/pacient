@@ -43,7 +43,10 @@ export interface BillingProfile {
 export type BillingProfileInput = Omit<BillingProfile, 'facilityId' | 'updatedAt' | 'updatedBy'>;
 
 export type DeliveryKind = 'ISSUED' | 'REMINDER' | 'RESEND';
-/** CANCELLED: withdrawn before it went out, because the invoice was voided. */
+/**
+ * CANCELLED: withdrawn before it went out, because the invoice was voided or – an overdue
+ * reminder – paid in the meantime (lastError says which).
+ */
 export type DeliveryStatus = 'PENDING' | 'SENDING' | 'SENT' | 'FAILED' | 'CANCELLED';
 
 export interface BillingDelivery {
@@ -198,14 +201,20 @@ export const deliveryKindLabel = (k: DeliveryKind) =>
     RESEND: t('Sent again'),
   })[k] ?? k;
 
-export const deliveryStatusLabel = (s: DeliveryStatus) =>
-  ({
-    PENDING: t('Waiting to be sent'),
-    SENDING: t('Being sent'),
-    SENT: t('Sent|e-mail'),
-    FAILED: t('Not delivered'),
-    CANCELLED: t('Not sent – the invoice was voided'),
-  })[s] ?? s;
+/** Why an overdue reminder was withdrawn when its invoice was paid before it went out (API). */
+const PAID_NOT_SENT = 'Not sent: the invoice was paid in the meantime';
+
+/** A message's state; a withdrawn one says why (voided, or a reminder of an invoice paid since). */
+export const deliveryStatusLabel = (s: DeliveryStatus, lastError?: string | null) =>
+  s === 'CANCELLED' && lastError === PAID_NOT_SENT
+    ? t('Not sent – the invoice was paid in the meantime')
+    : ({
+        PENDING: t('Waiting to be sent'),
+        SENDING: t('Being sent'),
+        SENT: t('Sent|e-mail'),
+        FAILED: t('Not delivered'),
+        CANCELLED: t('Not sent – the invoice was voided'),
+      }[s] ?? s);
 
 export const DELIVERY_TONE: Record<DeliveryStatus, Tone> = {
   PENDING: 'info',

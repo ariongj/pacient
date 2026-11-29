@@ -155,11 +155,17 @@ const auditWhere = (category: AuditCategory | 'all') =>
     BY_OPERATOR,
   )!;
 
-/** What is still owed on invoice `i`: its total less payments not reversed and credit notes. */
+/**
+ * What is still owed on invoice `i`: its total less payments not reversed and credit notes, plus
+ * the refunds recorded on it (money going back out), as on the invoices page.
+ */
 const OWED = sql.raw(`greatest(i.total_cents
   - (SELECT coalesce(sum(p.amount_cents), 0) FROM invoice_payments p
       WHERE p.invoice_id = i.id AND p.reversed_at IS NULL)
-  - (SELECT coalesce(sum(c.total_cents), 0) FROM credit_notes c WHERE c.invoice_id = i.id), 0)`);
+  - (SELECT coalesce(sum(c.total_cents), 0) FROM credit_notes c WHERE c.invoice_id = i.id)
+  + (SELECT coalesce(sum((e.data->>'refundCents')::int), 0) FROM subscription_events e
+      WHERE e.subscription_id = i.subscription_id AND e.type = 'NOTE'
+        AND e.data->>'refundCents' IS NOT NULL AND e.data->>'invoiceId' = i.id::text), 0)`);
 
 adminPlatformRouter.get('/overview', async (_req, res) => {
   const now = new Date();

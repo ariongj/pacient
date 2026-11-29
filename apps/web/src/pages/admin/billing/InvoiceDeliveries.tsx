@@ -55,7 +55,9 @@ function DeliveryTable({ items, caption }: { items: BillingDelivery[]; caption: 
             {/* A billing address is the customer's business address: shown in full. */}
             <td style={{ wordBreak: 'break-all' }}>{d.recipient}</td>
             <td>
-              <Badge tone={DELIVERY_TONE[d.status]}>{deliveryStatusLabel(d.status)}</Badge>
+              <Badge tone={DELIVERY_TONE[d.status]}>
+                {deliveryStatusLabel(d.status, d.lastError)}
+              </Badge>
               {d.sentAt && <div className="muted">{formatDateTime(d.sentAt)}</div>}
               {/* A withdrawn message says why in its label; the mail server's answer otherwise. */}
               {d.status !== 'SENT' && d.status !== 'CANCELLED' && d.lastError && (

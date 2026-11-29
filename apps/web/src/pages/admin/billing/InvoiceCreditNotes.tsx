@@ -74,8 +74,11 @@ function CreditNoteForm({
           name="amount"
           inputMode="decimal"
           required
-          // An irreversible document: the amount is typed, never assumed (except what is owed).
-          defaultValue={a.status === 'OPEN' ? centsToInput(a.balanceCents) : ''}
+          // An irreversible document: the amount is typed, never assumed (except what is owed, at
+          // most what can still be credited – a refund is owed again but was never credited).
+          defaultValue={
+            a.status === 'OPEN' ? centsToInput(Math.min(a.balanceCents, a.creditableCents)) : ''
+          }
           error={amountError}
         />
       </div>

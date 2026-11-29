@@ -24,7 +24,7 @@ export const srBillingdocs: Record<string, string> = {
   'Please find attached credit note {number} for invoice {invoice}.':
     'U prilogu je knjižno odobrenje {number} za fakturu {invoice}.',
   'Amount credited: {total}.': 'Odobreni iznos: {total}.',
-  // What is still owed when the message is queued.
+  // What is still owed when the message is sent.
   'Still to pay: {balance} of {total}, due by {date}.':
     'Preostalo za plaćanje: {balance} od {total}, rok plaćanja {date}.',
   'This invoice is paid – attached for your records.':

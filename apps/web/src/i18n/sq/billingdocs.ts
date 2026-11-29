@@ -88,6 +88,7 @@ export const billingdocs: Record<string, string> = {
   'Sent|e-mail': 'Dërguar',
   'Not delivered': 'Nuk u dorëzua',
   'Not sent – the invoice was voided': 'Nuk u dërgua – fatura u anulua',
+  'Not sent – the invoice was paid in the meantime': 'Nuk u dërgua – fatura u pagua ndërkohë',
   'Send again': 'Dërgo sërish',
   'Send invoice {number} again': 'Dërgo sërish faturën {number}',
   'Send credit note {number} again': 'Dërgo sërish notën e kreditit {number}',

@@ -98,8 +98,9 @@ export function InvoiceSheet({ invoice: i }: { invoice: Invoice }) {
   const issuer = i.issuer ?? {};
   const customer = i.customer ?? {};
   const a = i.account;
-  // Paid or credited in part: the box asks only for the rest (as the PDF does).
-  const rest = a && a.paidCents + a.creditedCents > 0 && a.balanceCents > 0 ? a : null;
+  // Paid or credited in part: the box asks only for the rest (as the PDF does). What was refunded
+  // is owed again, so an invoice whose payment bounced after a refund asks for its whole total.
+  const rest = a && a.balanceCents > 0 && a.balanceCents < i.totalCents ? a : null;
   return (
     <article className="invoice-sheet" aria-label={t('Invoice {number}', { number: i.number })}>
       {i.status === 'PAID' && <div className="is-stamp is-paid">{t('PAID')}</div>}

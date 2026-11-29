@@ -1,4 +1,4 @@
-import { and, eq, max } from 'drizzle-orm';
+import { and, eq, inArray, max } from 'drizzle-orm';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { db } from '../src/db/client.js';
 import {
@@ -257,10 +257,16 @@ describe('terms of use and privacy notice', () => {
     expect(
       (await api().delete(`/api/v1/admin/legal/${scratch.body.id}`).set(asAdmin())).status,
     ).toBe(204);
+    // This test's documents only: other files (agreements.test.ts) save texts of their own.
     const saved = await db
       .select()
       .from(auditLogs)
-      .where(eq(auditLogs.action, AuditAction.LEGAL_DOCUMENT_SAVED));
+      .where(
+        and(
+          eq(auditLogs.action, AuditAction.LEGAL_DOCUMENT_SAVED),
+          inArray(auditLogs.resourceId, [termsSq, scratch.body.id]),
+        ),
+      );
     expect(saved.map((r) => (r.metadata as { change: string }).change).sort()).toEqual([
       'created',
       'created',

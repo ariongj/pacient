@@ -185,18 +185,23 @@ attached when the message is sent: it is drawn from the issued invoice at that m
 PDF-shaped is stored. Its lines, amounts and parties are always those it was issued with; the
 payment box and the status line say what is owed when it is drawn (sent or downloaded): the
 total, **Still to pay** with the rest of an invoice paid or credited in part, **This invoice is
-paid** once it is settled (with the day), nothing to pay on a voided one. The e-mail says the
-number, the period, what is owed as it is queued – **Amount to pay** with the due date, **Still to
-pay: X of Y**, or **This invoice is paid – attached for your records** (no request to pay, no
-IBAN) – and, while something is owed, the IBAN and the payment reference; never anything
-clinical. A director reads it in their own language, and the attached PDF is in the same language
-even if the director changes it before the message goes out; a billing address without an account
-reads Albanian.
+paid** once it is settled (with the day), nothing to pay on a voided one. The e-mail is written
+when it is sent, like the PDF, so both say the same: the number, the period, what is owed at that
+moment – **Amount to pay** with the due date, **Still to pay: X of Y**, or **This invoice is paid
+– attached for your records** (no request to pay, no IBAN) – and, while something is owed, the
+IBAN and the payment reference; never anything clinical. A payment recorded while the message was
+waiting (for example while the mail server is unreachable, or before SMTP is configured) is
+therefore never asked for again. A director reads it in their own language, and the e-mail and the
+attached PDF stay in the language it was queued in even if the director changes it before the
+message goes out; a billing address without an account reads Albanian.
 
 When an invoice becomes overdue, the **overdue reminder** to the directors also sends the invoice
 again to the same addresses – each overdue invoice once per overdue period, so an invoice that
 becomes overdue later in the same period is sent when it does (it reaches the billing e-mails even
-when the facility has no director yet).
+when the facility has no director yet). When a suspension is lifted while an invoice is still
+overdue (a payment of another one, or your reactivation, which starts a fresh overdue period), the
+invoices still overdue are sent with that notice. A reminder whose invoice is paid before it goes
+out is not sent: the list shows it as **Not sent – the invoice was paid in the meantime**.
 
 **A voided invoice is never sent.** Voiding withdraws its e-mails that are still waiting (for
 example while the mail server is unreachable, or before SMTP is configured): they are not sent,
@@ -205,14 +210,15 @@ before it sends.
 
 On the invoice page, **Sent by e-mail** lists every message: when it was queued, why (on issue,
 overdue reminder, sent again – with who sent it), the address and whether it went out (sent, waiting,
-not delivered with the mail server's answer, not sent because the invoice was voided). The
-invoices list shows **Sent on**: when the invoice first reached the mail server. **Send again**
-e-mails it once more to the current addresses (useful after correcting a billing e-mail); it is
-audited (`billing.invoice_sent`). A voided invoice is not sent, and with no billing e-mail and no
-active director there is nobody to send to: the page says so. **Download PDF** gives the invoice
-as a file in your own language; directors download their facility's invoices and credit notes from
-**Documents to download** or from the document's own page. A credit note's page has the same
-**Download PDF**, **Sent by e-mail** and **Send again**.
+not delivered with the mail server's answer, not sent because the invoice was voided or – a
+reminder – paid in the meantime). The invoices list shows **Sent on**: when the invoice first
+reached the mail server. **Send again** e-mails it once more to the current addresses (useful
+after correcting a billing e-mail); it is audited (`billing.invoice_sent`). A voided invoice is
+not sent, and with no billing e-mail and no active director there is nobody to send to: the page
+says so. **Download PDF** gives the invoice as a file in your own language; directors download
+their facility's invoices and credit notes from **Documents to download** or from the document's
+own page. A credit note's page has the same **Download PDF**, **Sent by e-mail** and **Send
+again**.
 
 An operator without a VAT number prints **Not registered for VAT** instead of "VAT 0 %". With a
 VAT number and a rate of 0, documents print "VAT 0 %" and the VAT number.
@@ -265,7 +271,11 @@ their values) and noted in the facility's internal history. Directors see them, 
 An issued invoice never changes its amounts. What happens to it afterwards is recorded beside it,
 on the invoice page under **Payments and balance** and **Credit notes**: what was paid, what was
 credited, what is **still owed**, and – when more was paid and credited than the total – what is
-**to refund**. An invoice is settled (Paid) once its payments and credit notes reach its total.
+**to refund**. An invoice is settled (Paid) once its payments and credit notes, less the refunds
+recorded on it, reach its total: a refund is money going back out. So when a payment is reversed
+after money was refunded from it, the invoice opens again for what the facility really kept – for
+example, paid 118 €, credited 30 € and refunded 30 €, then the payment bounces: 118 € is owed
+again, not 88 €.
 
 **Recording a payment.** _Record payment_ takes the amount received (by default everything still
 owed), the date, the method and the bank reference. A part leaves the invoice open with the rest

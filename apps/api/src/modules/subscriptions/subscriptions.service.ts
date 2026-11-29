@@ -809,9 +809,11 @@ export async function restoreStanding(
 /*
  * An issued invoice never changes its amounts: what was paid is a row of invoice_payments (a
  * mistake is reversed, never edited), what was taken back is a credit note. The invoice is
- * settled (PAID) once payments that were not reversed plus its credit notes reach the total;
- * anything beyond the total – a credit note on a paid invoice – is money to give back, which
- * happens outside Pacient.
+ * settled (PAID) once payments that were not reversed plus its credit notes, less the refunds
+ * recorded on it, reach the total; anything beyond the total – a credit note on a paid invoice –
+ * is money to give back, which happens outside Pacient. A refund is money going back out: when
+ * the payment it was refunded from is reversed later, the invoice is owed again for what the
+ * facility really kept, never less.
  */
 
 /**
@@ -849,7 +851,10 @@ export interface InvoiceAccount {
   creditedCents: number;
   /** Refunds the administrator recorded (made outside Pacient). */
   refundedCents: number;
-  /** Still owed; 0 once the invoice is settled or voided. */
+  /**
+   * Still owed – the total less what was paid and credited, plus what was refunded; 0 once the
+   * invoice is settled or voided.
+   */
   balanceCents: number;
   /**
    * Received and credited beyond the total and not refunded yet: to be refunded outside Pacient.
@@ -1024,8 +1029,12 @@ export async function accountsOf(
       paidCents,
       creditedCents,
       refundedCents,
+      // A refund is money going back out: it is owed again until paid (a payment reversed after
+      // a refund from it reopens the invoice for what the facility really kept).
       balanceCents:
-        inv.status === 'OPEN' ? Math.max(0, inv.totalCents - paidCents - creditedCents) : 0,
+        inv.status === 'OPEN'
+          ? Math.max(0, inv.totalCents - paidCents - creditedCents + refundedCents)
+          : 0,
       toRefundCents:
         inv.status === 'VOID'
           ? 0
@@ -1128,11 +1137,12 @@ export interface Settlement {
 
 /**
  * The payment or credit note that settles an invoice from what is still recorded on it – the one
- * with which, in the order they happened, the total is reached – or null when it is not settled.
+ * with which, in the order they happened, the total plus the refunds recorded on it is reached
+ * (refunds are money going back out) – or null when it is not settled.
  */
 export async function settlementOf(
   executor: Executor,
-  inv: Pick<Invoice, 'id' | 'totalCents'>,
+  inv: Pick<Invoice, 'id' | 'totalCents' | 'subscriptionId'>,
 ): Promise<Settlement | null> {
   const payments = await executor
     .select()
@@ -1154,10 +1164,11 @@ export async function settlementOf(
       settlement: { paidAt: c.issuedAt, paymentMethod: 'CREDIT_NOTE', paymentReference: c.number },
     })),
   ].sort((a, b) => a.at.getTime() - b.at.getTime());
+  const refunded = (await refundsOf(executor, inv)).reduce((sum, r) => sum + r.amountCents, 0);
   let sum = 0;
   for (const item of items) {
     sum += item.cents;
-    if (sum >= inv.totalCents) return item.settlement;
+    if (sum >= inv.totalCents + refunded) return item.settlement;
   }
   return null;
 }
@@ -1225,9 +1236,8 @@ const PAST_DUE_NOTICE = 'Your facility’s subscription has an overdue invoice';
 
 /**
  * The invoices already e-mailed as overdue reminders in a past-due period: those listed by its
- * reminders (REMINDER_SENT entries under its key). A reminder recorded without the list (when a
- * suspension was lifted, or before the list was kept) covers the invoices that were overdue when
- * it was recorded.
+ * reminders (REMINDER_SENT entries under its key). A reminder recorded without the list (before
+ * the list was kept) covers the invoices that were overdue when it was recorded.
  */
 async function remindedInvoices(executor: Executor, s: Subscription, periodKey: string) {
   const rows = await executor
@@ -1275,8 +1285,11 @@ async function overdueDocuments(executor: Executor, s: Subscription, now: Date, 
 /**
  * Tells the directors that a suspension was lifted (by a payment or by the administrator). Only
  * an active subscription is "active again"; a trial is told its trial continues; with an invoice
- * still overdue it is "payment overdue", and the notice says so. That notice also counts as the overdue notice of this past-due period,
- * so the subscription worker does not send a second one.
+ * still overdue it is "payment overdue", and the notice says so. That notice also counts as the
+ * overdue notice of this past-due period, so the subscription worker does not send a second one;
+ * the invoices still overdue go with it as reminders (to the billing e-mails and the directors),
+ * listed in its entry like the worker's – each once per past-due period, so the worker neither
+ * repeats nor skips one.
  */
 export async function notifyLifted(executor: Executor, s: Subscription, now: Date) {
   if (s.status === 'TRIAL') {
@@ -1291,12 +1304,15 @@ export async function notifyLifted(executor: Executor, s: Subscription, now: Dat
   const told = await notifyDirectors(executor, s.facilityId, title, {}, true);
   if (!s.pastDueSince) return;
   const key = pastDueKey(s.pastDueSince);
-  if (told && !(await reminderSent(executor, s.id, key))) {
+  if (await reminderSent(executor, s.id, key)) return;
+  const sent = await overdueDocuments(executor, s, now);
+  // Not recorded when it reached no one: the worker then sends the notice, with the invoices.
+  if (told || sent.length) {
     await recordEvent(executor, {
       subscription: s,
       type: 'REMINDER_SENT',
       actor: null,
-      data: { key, title },
+      data: { key, title, invoices: sent },
       at: now,
     });
   }

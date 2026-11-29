@@ -1,8 +1,7 @@
 import { and, eq, sql } from 'drizzle-orm';
 import { env, isTest } from '../../config/env.js';
 import { db, type Executor } from '../../db/client.js';
-import { emailOutbox, users } from '../../db/schema.js';
-import { toLocale } from '../../i18n/index.js';
+import { emailOutbox } from '../../db/schema.js';
 import { logger } from '../../lib/logger.js';
 import { open, seal } from '../../lib/secret-box.js';
 import { render, type EmailTemplate } from './templates.js';
@@ -26,7 +25,9 @@ const BATCH = 20;
 
 /**
  * A billing document to attach when the message is sent. Only its kind and id are stored: the PDF
- * is rendered from the issued (immutable) document at that moment, so nothing PDF-shaped is kept.
+ * is rendered from the issued (immutable) document at that moment, so nothing PDF-shaped is kept,
+ * and the message itself is written again from the document then (what is owed may have changed
+ * since it was queued); the copy sealed when it was queued is only a fallback.
  */
 export interface OutboxAttachment {
   kind: 'invoice' | 'credit_note';
@@ -58,38 +59,27 @@ export async function enqueueEmail(
   return row!.id;
 }
 
-type Attachment = Awaited<
-  ReturnType<typeof import('../subscriptions/billing-documents.js').billingAttachment>
->;
-
 /**
- * The PDF of a billing document, in the language the message was written in when it was queued
- * (for a message queued before that was kept: the account's language, else Albanian) – or why
- * the message must not go out any more (its invoice was voided). Loaded on demand: most
+ * A billing document's e-mail as it goes out: written from the document as it is now, in the
+ * language it was queued in, with the PDF – or why it must not go out any more (its invoice was
+ * voided, or a reminder's invoice was paid meanwhile). See billingMessage. Loaded on demand: most
  * messages carry nothing.
  */
-async function attachmentOf(row: {
+async function billingMessageOf(row: {
+  id: string;
   attachment_kind: string;
   attachment_id: string;
   attachment_locale: string | null;
   user_id: string | null;
-}): Promise<{ attachment: Attachment } | { withdrawn: string }> {
-  const { billingAttachment, withdrawnReason } =
-    await import('../subscriptions/billing-documents.js');
-  const kind = row.attachment_kind === 'credit_note' ? 'credit_note' : 'invoice';
-  const withdrawn = await withdrawnReason(kind, row.attachment_id);
-  if (withdrawn) return { withdrawn };
-  const [user] =
-    !row.attachment_locale && row.user_id
-      ? await db.select({ locale: users.locale }).from(users).where(eq(users.id, row.user_id))
-      : [];
-  return {
-    attachment: await billingAttachment(
-      kind,
-      row.attachment_id,
-      toLocale(row.attachment_locale ?? user?.locale),
-    ),
-  };
+}) {
+  const { billingMessage } = await import('../subscriptions/billing-documents.js');
+  return billingMessage({
+    id: row.id,
+    kind: row.attachment_kind === 'credit_note' ? 'credit_note' : 'invoice',
+    documentId: row.attachment_id,
+    locale: row.attachment_locale,
+    userId: row.user_id,
+  });
 }
 
 /** Delivers due messages once. Returns the number delivered. */
@@ -130,7 +120,8 @@ export async function processOutboxOnce(): Promise<number> {
       // retried, then marked FAILED – never sent without the document it announces.
       const document =
         row.attachment_kind && row.attachment_id
-          ? await attachmentOf({
+          ? await billingMessageOf({
+              id: row.id,
               attachment_kind: row.attachment_kind,
               attachment_id: row.attachment_id,
               attachment_locale: row.attachment_locale,
@@ -138,8 +129,8 @@ export async function processOutboxOnce(): Promise<number> {
             })
           : null;
       if (document && 'withdrawn' in document) {
-        // Its invoice was voided after it was queued (the void withdraws such messages itself):
-        // never sent, and not counted as a failure.
+        // Its invoice was voided after it was queued (the void withdraws such messages itself),
+        // or it is a reminder of an invoice paid since: never sent, and not counted as a failure.
         await db
           .update(emailOutbox)
           .set({
@@ -153,12 +144,16 @@ export async function processOutboxOnce(): Promise<number> {
         continue;
       }
       const attachments = document ? [document.attachment] : undefined;
-      await getTransport().send({
-        to: row.to_email,
-        replyTo,
+      // A billing document's e-mail as written now; any other message as it was queued.
+      const content = document?.message ?? {
         subject: open(row.subject_sealed),
         text: open(row.text_sealed),
         html: open(row.html_sealed),
+      };
+      await getTransport().send({
+        to: row.to_email,
+        replyTo,
+        ...content,
         ...(attachments ? { attachments } : {}),
       });
       await db

@@ -35,6 +35,7 @@ import {
 } from '../src/modules/subscriptions/billing-documents.js';
 import {
   addCycle,
+  issueInvoice,
   runSubscriptionLifecycle,
 } from '../src/modules/subscriptions/subscriptions.service.js';
 import {
@@ -68,6 +69,8 @@ const READY = {
   operatorIban: 'XK05 1212 0123 4567 8906',
   operatorBank: 'Demo Bank',
   supportEmail: 'billing@operator.test',
+  // Printed on the documents too: set here, whatever other files left (agreements.test.ts).
+  supportPhone: null,
   vatRateBp: 1800,
   paymentTermsDays: 14,
   trialDays: 30,
@@ -838,6 +841,37 @@ describe('e-mailing billing documents', () => {
     });
     const [audit] = await auditsOf('billing.invoice.voided', invoice.id);
     expect(audit!.metadata).toMatchObject({ emailsWithdrawn: 2 });
+    // How many of the operator's e-mails were withdrawn stays in the audit entry: the history,
+    // which the facility's directors read, never carries it (nor an entry recorded with it).
+    const [voidedEvent] = await db
+      .select()
+      .from(subscriptionEvents)
+      .where(
+        and(
+          eq(subscriptionEvents.type, 'INVOICE_VOIDED'),
+          eq(sql`${subscriptionEvents.data}->>'invoiceId'`, invoice.id),
+        ),
+      );
+    expect(voidedEvent!.data).toEqual({
+      invoiceId: invoice.id,
+      number: invoice.number,
+      totalCents: 11_800,
+    });
+    await db.insert(subscriptionEvents).values({
+      subscriptionId: voidedEvent!.subscriptionId,
+      facilityId: f.id,
+      type: 'INVOICE_VOIDED',
+      data: { invoiceId: invoice.id, number: 'DOC-OLD-1', totalCents: 100, emailsWithdrawn: 3 },
+    });
+    const history = await api()
+      .get('/api/v1/subscription')
+      .set(bearer(await login(director.email)));
+    const events = (history.body.events as { type: string; data: Record<string, unknown> }[])
+      .filter((e) => e.type === 'INVOICE_VOIDED')
+      .map((e) => e.data);
+    expect(events).toHaveLength(2);
+    for (const data of events) expect(data).not.toHaveProperty('emailsWithdrawn');
+    expect(events).toContainEqual({ invoiceId: invoice.id, number: 'DOC-OLD-1', totalCents: 100 });
     // Not owed: its PDF asks for nothing.
     const content = await invoiceDocumentContent(invoice.id, 'en');
     expect(content.payment).toEqual([]);
@@ -942,6 +976,144 @@ describe('e-mailing billing documents', () => {
     } finally {
       await setSettings(READY);
     }
+  });
+
+  it('writes the e-mail when it is sent: what was paid while it waited is not asked for', async () => {
+    const f = await createFacility();
+    const director = await createUser('DIRECTOR', f.id, { locale: 'sr' });
+    await adminPut(`/organizations/${f.id}/billing-profile`, profileOf('913'));
+    const invoice = await startPaid(f.id);
+    // Paid in full before the mail server took the e-mails queued on issue.
+    const paid = await adminPost(`/invoices/${invoice.id}/payments`, { method: 'BANK_TRANSFER' });
+    expect(paid.status).toBe(200);
+    sentEmails.length = 0;
+    await deliverAll();
+    const accounts = sentEmails.find((m) => m.to === 'accounts-913@clinic.test')!;
+    expect(accounts.subject).toBe(`Fatura ${invoice.number} nga Operator Docs SH.P.K.`);
+    expect(accounts.text).toContain(
+      'Kjo faturë është paguar – e bashkëngjitur për evidencën tuaj.',
+    );
+    expect(`${accounts.text}${accounts.html}`).not.toMatch(/Shuma për pagesë|IBAN|XK05/);
+    expect(accounts.attachments![0]!.filename).toBe(`${invoice.number}.pdf`);
+    // In the language it was queued in, addressed to the director by name.
+    const serbian = sentEmails.find((m) => m.to === director.email)!;
+    expect(serbian.subject).toBe(`Faktura ${invoice.number} od Operator Docs SH.P.K.`);
+    expect(serbian.text).toContain(`Poštovani/a ${director.fullName},`);
+    expect(serbian.text).not.toContain('IBAN');
+    expect(serbian.attachments![0]!.content.toString('latin1')).toContain('/Lang (sr)');
+
+    // Paid in part while it waited: it asks for the rest only.
+    const g = await createFacility();
+    await adminPut(`/organizations/${g.id}/billing-profile`, profileOf('914'));
+    const second = await startPaid(g.id);
+    const part = await adminPost(`/invoices/${second.id}/payments`, {
+      method: 'BANK_TRANSFER',
+      amountCents: 10_000,
+    });
+    expect(part.status).toBe(200);
+    sentEmails.length = 0;
+    await deliverAll();
+    const rest = sentEmails.find((m) => m.to === 'accounts-914@clinic.test')!;
+    expect(rest.text).toContain(
+      `Mbetet për pagesë: ${documentMoney(1_800, 'EUR', 'sq')} nga ${documentMoney(11_800, 'EUR', 'sq')}`,
+    );
+    expect(rest.text).not.toContain('Shuma për pagesë');
+  });
+
+  it('does not send an overdue reminder whose invoice was paid before it went out', async () => {
+    const f = await createFacility();
+    await adminPut(`/organizations/${f.id}/billing-profile`, profileOf('915'));
+    const invoice = await startPaid(f.id);
+    await deliverAll();
+    const overdue = new Date(new Date(invoice.dueAt).getTime() + DAY);
+    expect(await runSubscriptionLifecycle(overdue, { facilityIds: [f.id] })).toMatchObject({
+      pastDue: 1,
+      reminders: 1,
+    });
+    const pay = await adminPost(`/invoices/${invoice.id}/payments`, { method: 'BANK_TRANSFER' });
+    expect(pay.status).toBe(200);
+    sentEmails.length = 0;
+    await deliverAll();
+    expect(sentEmails.filter((m) => m.to === 'accounts-915@clinic.test')).toEqual([]);
+    const reminder = (await deliveriesOf(invoice.id)).find((r) => r.delivery.kind === 'REMINDER')!;
+    expect(reminder.outbox).toMatchObject({
+      status: 'CANCELLED',
+      lastError: 'Not sent: the invoice was paid in the meantime',
+      subjectSealed: null,
+      textSealed: null,
+    });
+    const listed = await adminGet(`/invoices/${invoice.id}/deliveries`);
+    expect(listed.body.items).toContainEqual(
+      expect.objectContaining({
+        kind: 'REMINDER',
+        status: 'CANCELLED',
+        lastError: 'Not sent: the invoice was paid in the meantime',
+      }),
+    );
+    // A copy sent on request still goes out: it says the invoice is paid.
+    expect((await adminPost(`/invoices/${invoice.id}/send`)).status).toBe(200);
+    await deliverAll();
+    expect(sentEmails.find((m) => m.to === 'accounts-915@clinic.test')!.text).toContain(
+      'Kjo faturë është paguar',
+    );
+  });
+
+  it('sends the invoice that became overdue while suspended once a payment lifts the suspension', async () => {
+    const f = await createFacility();
+    const director = await createUser('DIRECTOR', f.id);
+    await adminPut(`/organizations/${f.id}/billing-profile`, profileOf('916'));
+    await startPaid(f.id);
+    const s = await subOf(f.id);
+    const now = Date.now();
+    const issue = (daysAgo: number) =>
+      db.transaction((tx) =>
+        issueInvoice(
+          tx,
+          s,
+          { start: new Date(now - (daysAgo + 30) * DAY), end: new Date(now - daysAgo * DAY) },
+          { actor: null, now: new Date(now - daysAgo * DAY) },
+        ),
+      );
+    // A fell due 56 days ago, B 6 days ago (14 days to pay).
+    const a = await issue(70);
+    const b = await issue(20);
+    // Eight days ago only A was overdue, for longer than the grace period: suspended.
+    const before = new Date(now - 8 * DAY);
+    expect(await runSubscriptionLifecycle(before, { facilityIds: [f.id] })).toMatchObject({
+      pastDue: 1,
+      suspended: 1,
+    });
+    const reminders = async (invoiceId: string) =>
+      (await deliveriesOf(invoiceId))
+        .filter((r) => r.delivery.kind === 'REMINDER')
+        .map((r) => r.delivery.recipient)
+        .sort();
+    const recipients = ['accounts-916@clinic.test', director.email].sort();
+    expect(await reminders(a.id)).toEqual(recipients);
+    // B became overdue while suspended: no reminder is sent to a suspended subscription.
+    expect(await reminders(b.id)).toEqual([]);
+
+    // A is paid: payment overdue (B), and B is e-mailed with the notice, listed in its entry.
+    const paid = await adminPost(`/invoices/${a.id}/payments`, { method: 'BANK_TRANSFER' });
+    expect(paid.status).toBe(200);
+    expect(await subOf(f.id)).toMatchObject({ status: 'PAST_DUE', pastDueSince: b.dueAt });
+    expect(await reminders(b.id)).toEqual(recipients);
+    const entries = await db
+      .select({ data: subscriptionEvents.data })
+      .from(subscriptionEvents)
+      .where(
+        and(
+          eq(subscriptionEvents.subscriptionId, s.id),
+          eq(subscriptionEvents.type, 'REMINDER_SENT'),
+          eq(sql`${subscriptionEvents.data}->>'key'`, `past-due:${b.dueAt.toISOString()}`),
+        ),
+      );
+    expect(entries).toEqual([{ data: expect.objectContaining({ invoices: [b.id] }) }]);
+    // The worker repeats nothing.
+    expect(
+      (await runSubscriptionLifecycle(new Date(now + HOUR), { facilityIds: [f.id] })).reminders,
+    ).toBe(0);
+    expect(await reminders(b.id)).toEqual(recipients);
   });
 
   it('attaches the PDF in the language the e-mail was written in, even if the account changed since', async () => {

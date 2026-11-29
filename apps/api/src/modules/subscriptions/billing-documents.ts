@@ -15,7 +15,7 @@ import { DEFAULT_LOCALE, toLocale, tr, type Locale, type TrVars } from '../../i1
 import { notFound } from '../../lib/errors.js';
 import type { AuthContext } from '../../lib/http.js';
 import { enqueueEmail } from '../email/outbox.js';
-import type { BillingDocumentEmail } from '../email/templates.js';
+import { render, type BillingDocumentEmail, type RenderedEmail } from '../email/templates.js';
 import { accountOf, lastDayOf, type InvoiceAccount } from './subscriptions.service.js';
 
 /**
@@ -25,7 +25,8 @@ import { accountOf, lastDayOf, type InvoiceAccount } from './subscriptions.servi
  *
  * Nothing PDF-shaped is stored: a queued e-mail names its document (email_outbox.attachment_kind
  * and attachment_id) and the e-mail worker renders the PDF from the immutable invoice or credit
- * note when it sends.
+ * note when it sends – and writes the e-mail itself again from the document as it is then (see
+ * billingMessage), so that both say what is owed when it goes out.
  */
 
 /** Why a document is sent: on issue, as an overdue reminder, or again by the administrator. */
@@ -209,12 +210,14 @@ export type Owed = 'FULL' | 'REST' | 'PAID' | 'VOID' | 'NONE';
 
 export function owedOf(
   inv: Pick<InvoiceRow, 'status' | 'totalCents'>,
-  account: Pick<InvoiceAccount, 'paidCents' | 'creditedCents' | 'balanceCents'>,
+  account: Pick<InvoiceAccount, 'balanceCents'>,
 ): Owed {
   if (inv.totalCents === 0) return 'NONE';
   if (inv.status === 'VOID') return 'VOID';
   if (inv.status === 'PAID' || account.balanceCents === 0) return 'PAID';
-  return account.paidCents + account.creditedCents > 0 ? 'REST' : 'FULL';
+  // What was paid and credited counts less what was refunded from it: an invoice whose payment
+  // bounced after a refund is owed in full again.
+  return account.balanceCents < inv.totalCents ? 'REST' : 'FULL';
 }
 
 function invoiceContent(
@@ -364,6 +367,10 @@ function creditNoteContent(
   };
 }
 
+/** An invoice's account as the facility sees it: nothing about voiding is worked out. */
+const customerAccount = (executor: Executor, invoice: InvoiceRow) =>
+  accountOf(executor, invoice, new Date(), 'director');
+
 /**
  * What the PDF of an invoice says, in `locale`, with what is owed on it now. Throws notFound for
  * an unknown id.
@@ -373,8 +380,7 @@ export async function invoiceDocumentContent(id: string, locale: Locale, executo
   return invoiceContent(
     invoice,
     await lineOf(executor, id),
-    // The customer's document: nothing about voiding is worked out.
-    await accountOf(executor, invoice, new Date(), 'director'),
+    await customerAccount(executor, invoice),
     locale,
   );
 }
@@ -558,21 +564,30 @@ export async function renderCreditNotePdf(id: string, locale: Locale): Promise<B
   return drawPdf(await creditNoteDocumentContent(id, locale), locale);
 }
 
-/** A document as an e-mail attachment (the outbox worker calls this when it sends). */
+/** A PDF to download or to attach to an e-mail. */
+export interface BillingPdf {
+  filename: string;
+  contentType: string;
+  content: Buffer;
+}
+
+const pdfOf = async (content: BillingDocumentContent, locale: Locale): Promise<BillingPdf> => ({
+  filename: content.filename,
+  contentType: 'application/pdf',
+  content: await drawPdf(content, locale),
+});
+
+/** A document as a PDF file in `locale` (the download routes). */
 export async function billingAttachment(
   kind: 'invoice' | 'credit_note',
   id: string,
   locale: Locale,
-) {
+): Promise<BillingPdf> {
   const content =
     kind === 'invoice'
       ? await invoiceDocumentContent(id, locale)
       : await creditNoteDocumentContent(id, locale);
-  return {
-    filename: content.filename,
-    contentType: 'application/pdf',
-    content: await drawPdf(content, locale),
-  };
+  return pdfOf(content, locale);
 }
 
 /* ------------------------------------------------------------------ e-mail ------------------ */
@@ -631,7 +646,7 @@ type EmailFields = Omit<BillingDocumentEmail, 'template' | 'name' | 'kind'>;
 
 /**
  * The facts the e-mail states about the invoice, written in the recipient's language: what is
- * still to pay as the message is queued – the total, the rest of an invoice paid or credited in
+ * still to pay as the message is written – the total, the rest of an invoice paid or credited in
  * part, or nothing (settled, or nothing charged).
  */
 function invoiceEmailFields(inv: InvoiceRow, account: InvoiceAccount, locale: Locale): EmailFields {
@@ -703,9 +718,11 @@ function creditNoteEmailFields(
  *  - one billing_deliveries row per message (kind, recipient, email_outbox_id, queued_by_id =
  *    actor's user id or null).
  *
- * The message says what is owed as it is queued (the caller's change included): an invoice its
- * total, the rest still to pay or that it is paid; a credit note what its invoice asks for
- * afterwards.
+ * The message says what is owed: an invoice its total, the rest still to pay or that it is paid;
+ * a credit note what its invoice asks for afterwards. The copy kept with the message is written
+ * as it is queued (the caller's change included); the e-mail worker writes it again from the
+ * document as it is when it sends (billingMessage), so a payment in between is never asked for
+ * again.
  *
  * Returns the number of messages queued (0 when there is nobody to send to, or for a voided
  * invoice, which is never sent; never throws for that). Throws for an unknown document. It does
@@ -801,17 +818,73 @@ export async function withdrawInvoiceEmails(tx: Executor, invoiceId: string) {
   return rows.length;
 }
 
+/** Why an overdue reminder whose invoice was settled after it was queued was not sent. */
+export const PAID_NOT_SENT = 'Not sent: the invoice was paid in the meantime';
+
+/** A queued billing e-mail, as the e-mail worker claimed it. */
+export interface QueuedBillingMessage {
+  /** The outbox message (its delivery says why it is sent). */
+  id: string;
+  kind: 'invoice' | 'credit_note';
+  documentId: string;
+  /** The language it was queued in; null for a message queued before that was kept. */
+  locale: string | null;
+  /** The director it is addressed to; null for a billing address without an account. */
+  userId: string | null;
+}
+
 /**
- * Why a message the e-mail worker claimed must not go out any more, or null: its invoice was
- * voided after it was queued. The void withdraws such messages itself; this is the second guard.
+ * A queued billing e-mail as it goes out (the e-mail worker calls this when it sends): written
+ * again from the document as it is now, in the language it was queued in, with its PDF – both say
+ * what is owed when it is sent, never what was owed when it was queued (a payment in between is
+ * not asked for again). A message queued before its language was kept takes the account's
+ * language, else Albanian. `message` is null when the message has no delivery record, so why it
+ * was sent is not known: the copy written when it was queued is sent.
+ *
+ * Or why it must not go out any more: its invoice was voided (the void withdraws such messages
+ * itself; this is the second guard), or it is an overdue reminder and the invoice was settled in
+ * the meantime. Throws notFound for a document that does not exist.
  */
-export async function withdrawnReason(kind: 'invoice' | 'credit_note', id: string) {
-  if (kind !== 'invoice') return null;
-  const [row] = await db
-    .select({ status: invoices.status })
-    .from(invoices)
-    .where(eq(invoices.id, id));
-  return row?.status === 'VOID' ? VOIDED_NOT_SENT : null;
+export async function billingMessage(
+  queued: QueuedBillingMessage,
+): Promise<{ withdrawn: string } | { message: RenderedEmail | null; attachment: BillingPdf }> {
+  const { invoice, creditNote } =
+    queued.kind === 'credit_note'
+      ? await loadCreditNote(db, queued.documentId)
+      : { invoice: await loadInvoice(db, queued.documentId), creditNote: null };
+  if (!creditNote && invoice.status === 'VOID') return { withdrawn: VOIDED_NOT_SENT };
+  const account = await customerAccount(db, invoice);
+  const [delivery] = await db
+    .select({ kind: billingDeliveries.kind })
+    .from(billingDeliveries)
+    .where(eq(billingDeliveries.emailOutboxId, queued.id))
+    .limit(1);
+  if (!creditNote && delivery?.kind === 'REMINDER') {
+    const owed = owedOf(invoice, account);
+    if (owed === 'PAID' || owed === 'NONE') return { withdrawn: PAID_NOT_SENT };
+  }
+  const [user] = queued.userId
+    ? await db
+        .select({ fullName: users.fullName, locale: users.locale })
+        .from(users)
+        .where(eq(users.id, queued.userId))
+    : [];
+  const locale = toLocale(queued.locale ?? user?.locale);
+  const content = creditNote
+    ? creditNoteContent(creditNote, invoice, locale)
+    : invoiceContent(invoice, await lineOf(db, invoice.id), account, locale);
+  const message = delivery
+    ? render({
+        template: 'billing_document',
+        locale,
+        name: user?.fullName ?? null,
+        kind: delivery.kind,
+        ...(creditNote
+          ? creditNoteEmailFields(creditNote, invoice, account, locale)
+          : invoiceEmailFields(invoice, account, locale)),
+      })
+    : null;
+  return { message, attachment: await pdfOf(content, locale) };
 }
 
 const require = createRequire(import.meta.url);

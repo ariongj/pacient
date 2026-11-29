@@ -24,7 +24,7 @@ export const sqBillingdocs: Record<string, string> = {
   'Please find attached credit note {number} for invoice {invoice}.':
     'Bashkëngjitur gjeni notën e kreditit {number} për faturën {invoice}.',
   'Amount credited: {total}.': 'Shuma e kredituar: {total}.',
-  // What is still owed when the message is queued.
+  // What is still owed when the message is sent.
   'Still to pay: {balance} of {total}, due by {date}.':
     'Mbetet për pagesë: {balance} nga {total}, me afat deri më {date}.',
   'This invoice is paid – attached for your records.':

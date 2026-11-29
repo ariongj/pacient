@@ -13,6 +13,7 @@ import {
   subscriptionEvents,
   subscriptions,
 } from '../src/db/schema.js';
+import { invoiceDocumentContent } from '../src/modules/subscriptions/billing-documents.js';
 import {
   issueInvoice,
   runSubscriptionLifecycle,
@@ -987,6 +988,56 @@ describe('refunds', () => {
     expect((await adminPostSure(`/invoices/${invoice.id}/refunds`, {})).status).toBe(409);
     await pay(invoice.id);
     expect((await adminPostSure(`/invoices/${invoice.id}/refunds`, {})).status).toBe(409);
+  });
+
+  it('is money going back out: a payment reversed after a refund leaves the invoice owed in full', async () => {
+    const { facility, invoice } = await customer();
+    await pay(invoice.id);
+    await credit(invoice.id, 3_000);
+    expect((await adminPostSure(`/invoices/${invoice.id}/refunds`, {})).status).toBe(200);
+    expect(await account(invoice.id)).toMatchObject({
+      status: 'PAID',
+      balanceCents: 0,
+      toRefundCents: 0,
+      refundedCents: 3_000,
+    });
+    // The payment was recorded on the wrong invoice: the facility got 30 € back and paid
+    // nothing, so it owes the whole 118 € – not 88 €.
+    const [payment] = await paymentsOf(invoice.id);
+    const res = await reverse(payment!.id, 'Recorded on the wrong invoice');
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({
+      status: 'OPEN',
+      paidCents: 0,
+      creditedCents: 3_000,
+      refundedCents: 3_000,
+      balanceCents: 11_800,
+      toRefundCents: 0,
+    });
+    expect((await auditOf('billing.payment_reversed', invoice.id))[0]!.metadata).toMatchObject({
+      reopened: true,
+    });
+    // The invoice asks for all of it, and the invoices page counts it as owed.
+    expect((await invoiceDocumentContent(invoice.id, 'en')).payment[0]).toMatch(
+      /^Please pay €118\.00 by bank transfer by /,
+    );
+    const page = await adminGet(`/invoices?facilityId=${facility.id}`);
+    expect(page.body.totals.openCents).toBe(11_800);
+    // Paid again: settled, nothing owed and nothing to refund.
+    expect((await pay(invoice.id)).body).toMatchObject({ status: 'PAID' });
+    expect(await account(invoice.id)).toMatchObject({ balanceCents: 0, toRefundCents: 0 });
+  });
+
+  it('keeps no invoice settled by a credit note whose amount was refunded once its payment is reversed', async () => {
+    const { invoice } = await customer();
+    await pay(invoice.id);
+    await credit(invoice.id, 11_800, 'Service not delivered this month');
+    expect((await adminPostSure(`/invoices/${invoice.id}/refunds`, {})).status).toBe(200);
+    const [payment] = await paymentsOf(invoice.id);
+    const res = await reverse(payment!.id);
+    // 118 € was given back for a payment that never arrived: owed again, not settled.
+    expect(res.body).toMatchObject({ status: 'OPEN', balanceCents: 11_800, toRefundCents: 0 });
+    expect(await invoiceRow(invoice.id)).toMatchObject({ status: 'OPEN', paymentMethod: null });
   });
 });
 

@@ -20,7 +20,7 @@ export interface InvoiceAccount {
   creditedCents: number;
   /** Refunds the administrator recorded (made outside Pacient). */
   refundedCents: number;
-  /** Still owed (0 once settled or voided). */
+  /** Still owed – refunds are owed again (0 once settled or voided). */
   balanceCents: number;
   /** Paid and credited beyond the total and not refunded yet: refunded outside Pacient. */
   toRefundCents: number;

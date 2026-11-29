@@ -40,11 +40,11 @@ export const BILLINGCORRECTIONS_OPERATIONS: ModuleOperation[] = [
   op('get', '/admin/invoices/{id}/account', T, 'Payments, credit notes and balance of an invoice', {
     access: ADMIN,
     description:
-      'Payments (also reversed ones, with who recorded and reversed them), credit notes, refunds recorded, what was paid, credited and refunded, the balance still owed, the amount to refund (paid and credited beyond the total, less the refunds recorded) and whether the invoice may still be voided (voidBlock: NOT_OPEN, PAYMENTS, CREDIT_NOTES, NOT_THIS_MONTH, EMAILED).',
+      'Payments (also reversed ones, with who recorded and reversed them), credit notes, refunds recorded, what was paid, credited and refunded, the balance still owed (refunds recorded are owed again), the amount to refund (paid and credited beyond the total, less the refunds recorded) and whether the invoice may still be voided (voidBlock: NOT_OPEN, PAYMENTS, CREDIT_NOTES, NOT_THIS_MONTH, EMAILED).',
   }),
   op('post', '/admin/payments/{id}/reverse', T, 'Reverse a payment', {
     access: ADMIN,
-    description: `${REAUTH} The payment stays on record, marked reversed with the reason. A settled invoice that is no longer paid in full opens again; an active subscription with an invoice then overdue is past due again (the grace period counts from the oldest overdue due date) – never suspended directly – and its directors are told and the invoice is e-mailed as an overdue reminder, also when they were told of that past-due period before. A subscription already past due keeps its grace period. Audited as billing.payment_reversed.`,
+    description: `${REAUTH} The payment stays on record, marked reversed with the reason. A settled invoice that is no longer paid in full opens again – refunds recorded on it are money going back out, so it is owed again for what the facility really kept; an active subscription with an invoice then overdue is past due again (the grace period counts from the oldest overdue due date) – never suspended directly – and its directors are told and the invoice is e-mailed as an overdue reminder, also when they were told of that past-due period before. A subscription already past due keeps its grace period. Audited as billing.payment_reversed.`,
     body: obj({ reason }, ['reason']),
     responses: {
       '200': 'The invoice’s account',

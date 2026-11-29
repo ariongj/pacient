@@ -977,6 +977,7 @@ adminBillingRouter.post('/subscriptions/:id/invoices', async (req, res) => {
  * would be the payment's own.
  */
 const INVOICE_ID = sql.raw('"invoices"."id"');
+const INVOICE_SUBSCRIPTION_ID = sql.raw('"invoices"."subscription_id"');
 
 const InvoiceQuery = PaginationSchema.extend({
   status: z.enum(['open', 'overdue', 'paid', 'void', 'all']).default('all'),
@@ -1007,14 +1008,19 @@ adminBillingRouter.get('/invoices', async (req, res) => {
     .offset(toOffset(q).offset);
   const lines = await invoiceLines(rows.map((r) => r.invoice.id));
   // The year in Kosovo, as in invoice numbers. Open and overdue amounts are what is still owed
-  // (a part may be paid or credited); "paid this year" is money received this year – payments
-  // not reversed, by their date – whichever invoice they settle.
+  // (a part may be paid or credited; a refund is owed again, as in each invoice's account);
+  // "paid this year" is money received this year – payments not reversed, by their date –
+  // whichever invoice they settle.
   const yearStart = yearStartOf(now);
   const balance = sql`greatest(${invoices.totalCents}
     - (SELECT coalesce(sum(p.amount_cents), 0) FROM invoice_payments p
         WHERE p.invoice_id = ${INVOICE_ID} AND p.reversed_at IS NULL)
     - (SELECT coalesce(sum(c.total_cents), 0) FROM credit_notes c
-        WHERE c.invoice_id = ${INVOICE_ID}), 0)`;
+        WHERE c.invoice_id = ${INVOICE_ID})
+    + (SELECT coalesce(sum((e.data->>'refundCents')::int), 0) FROM subscription_events e
+        WHERE e.subscription_id = ${INVOICE_SUBSCRIPTION_ID} AND e.type = 'NOTE'
+          AND e.data->>'refundCents' IS NOT NULL
+          AND e.data->>'invoiceId' = ${INVOICE_ID}::text), 0)`;
   const [totals] = await db
     .select({
       openCents: sql<number>`coalesce(sum(${balance}) FILTER (WHERE ${invoices.status} = 'OPEN'), 0)::int`,
@@ -1214,16 +1220,13 @@ adminBillingRouter.post('/invoices/:id/void', async (req, res) => {
         .set({ status: 'VOID', voidedAt: new Date(), voidReason: reason })
         .where(eq(invoices.id, invoice.id));
       const emailsWithdrawn = await withdrawInvoiceEmails(tx, invoice.id);
+      // How many of the operator's queued e-mails were withdrawn is the operator's business: in
+      // the audit entry only, never in the history the facility's directors read.
       await recordEvent(tx, {
         subscription: s,
         type: 'INVOICE_VOIDED',
         actor: ctx,
-        data: {
-          invoiceId: invoice.id,
-          number: invoice.number,
-          totalCents: invoice.totalCents,
-          emailsWithdrawn,
-        },
+        data: { invoiceId: invoice.id, number: invoice.number, totalCents: invoice.totalCents },
         note: reason,
       });
       await audit(

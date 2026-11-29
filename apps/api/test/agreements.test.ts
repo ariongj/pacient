@@ -1,9 +1,10 @@
 import { randomUUID } from 'node:crypto';
-import { and, eq, sql } from 'drizzle-orm';
-import { beforeAll, describe, expect, it } from 'vitest';
+import { and, eq, isNull, like, sql } from 'drizzle-orm';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { db } from '../src/db/client.js';
 import {
   auditLogs,
+  legalDocuments,
   organizationAcceptances,
   platformSettings,
   subscriptionPlans,
@@ -32,6 +33,7 @@ let w: Awaited<ReturnType<typeof createWorld>>;
 let admin: { id: string; token: string };
 let otherDirectorSameFacility: { id: string; token: string };
 let itSupport: string;
+let settingsBefore: typeof platformSettings.$inferSelect;
 const run = randomUUID().slice(0, 6);
 const v = (n: string) => `${n}-${run}`;
 const BODY = 'A text that is long enough to be the body of an agreement for the test.';
@@ -134,6 +136,7 @@ async function withAuditRefused<T>(action: string, fn: () => Promise<T>) {
 }
 
 beforeAll(async () => {
+  settingsBefore = (await db.select().from(platformSettings).where(eq(platformSettings.id, 1)))[0]!;
   w = await createWorld();
   const a = await createUser('ADMIN');
   admin = { id: a.id, token: await login(a.email) };
@@ -142,6 +145,19 @@ beforeAll(async () => {
   itSupport = await login((await createUser('IT_SUPPORT', w.facility.id)).email);
   await customer(w.facility.id);
   await customer(w.otherFacility.id, 'TRIAL');
+});
+
+/*
+ * The database is shared with the other files: the operator settings are put back as they were,
+ * and the drafts of this run are removed. Its published texts cannot be (they are fixed, and the
+ * facilities' acceptances refer to them); they carry this run's own versions.
+ */
+afterAll(async () => {
+  const { id: _id, ...rest } = settingsBefore;
+  await db.update(platformSettings).set(rest).where(eq(platformSettings.id, 1));
+  await db
+    .delete(legalDocuments)
+    .where(and(like(legalDocuments.version, `%-${run}`), isNull(legalDocuments.publishedAt)));
 });
 
 describe('access', () => {

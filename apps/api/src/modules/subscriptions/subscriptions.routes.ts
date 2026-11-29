@@ -29,6 +29,20 @@ import {
 export const subscriptionRouter = Router();
 subscriptionRouter.use(authenticate, requireRole('DIRECTOR'));
 
+/**
+ * What a director reads of a history entry's data: of a reminder only its key (which invoices
+ * were e-mailed is the operator's business); of a void nothing about the operator's e-mails it
+ * withdrew (an entry recorded before that count was kept in the audit entry only).
+ */
+function directorEventData(type: string, data: Record<string, unknown>) {
+  if (type === 'REMINDER_SENT') return { key: data.key };
+  if (type === 'INVOICE_VOIDED') {
+    const { emailsWithdrawn: _withdrawn, ...rest } = data;
+    return rest;
+  }
+  return data;
+}
+
 function ownFacility(req: Parameters<typeof requireAuth>[0]) {
   const ctx = requireAuth(req);
   if (!ctx.facilityId) throw forbidden();
@@ -88,7 +102,7 @@ subscriptionRouter.get('/', async (req, res) => {
         ...e,
         actor: null,
         byOperator: e.actor !== null,
-        data: e.type === 'REMINDER_SENT' ? { key: e.data.key } : e.data,
+        data: directorEventData(e.type, e.data),
       })),
     invoices: await directorInvoicesOf(facilityId),
   });

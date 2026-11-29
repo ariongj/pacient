@@ -40,7 +40,7 @@ export interface BillingDocumentEmail {
   /** The payment reference (the invoice number); null for a credit note. */
   reference: string | null;
   /**
-   * What is owed as the message is queued. An invoice: its whole total (`FULL`), the rest of one
+   * What is owed as the message is sent. An invoice: its whole total (`FULL`), the rest of one
    * paid or credited in part (`REST`, with `balance`), nothing because it is settled (`PAID`) or
    * because it charges nothing (`NONE`, issued as paid). A credit note, for the invoice it
    * corrects: the rest still to pay (`REST`), money to be refunded (`REFUND`, `balance` is the

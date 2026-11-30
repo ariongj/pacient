@@ -49,7 +49,7 @@ export const agreementsAdminRouter = Router();
  * subscription was cancelled or expired, is not asked, but may still accept on its subscription
  * page.
  */
-const CUSTOMER_STATUSES = ['TRIAL', 'ACTIVE', 'PAST_DUE', 'SUSPENDED'] as const;
+export const CUSTOMER_STATUSES = ['TRIAL', 'ACTIVE', 'PAST_DUE', 'SUSPENDED'] as const;
 
 const isCustomer = and(
   eq(facilities.isActive, true),
@@ -87,7 +87,7 @@ const acceptanceColumns = {
  * facility that never accepted accepts the current one. Nothing published, or no version ever
  * asked: nobody is pending.
  */
-async function pendingFacilities(
+export async function pendingFacilities(
   kind: OrganizationLegalKind,
   facilityIds: string[],
   executor: Executor = db,

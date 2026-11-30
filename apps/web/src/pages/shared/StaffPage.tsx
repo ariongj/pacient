@@ -22,6 +22,7 @@ import {
 } from '../../components/ui';
 import { formatDate, formatDateTime, humanize } from '../../format';
 import { stateLabel, stateTone, type LicenceState } from '../../api/licences';
+import { SeatsRequestLink } from '../director/subscription/RequestChangeCard';
 
 type StaffRole = StaffMember['role'];
 /** Staff rows carry the state of the linked professional licence (clinical staff only). */
@@ -203,6 +204,7 @@ function InviteForm({ onClose }: { onClose: () => void }) {
         </p>
       )}
       <ErrorAlert error={mutation.error} />
+      <SeatsRequestLink error={mutation.error} />
       <div className="form-actions">
         <Button variant="secondary" onClick={onClose}>
           {t('Cancel')}

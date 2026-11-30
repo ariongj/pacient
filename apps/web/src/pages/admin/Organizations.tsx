@@ -27,6 +27,7 @@ import { formatDate, formatNumber } from '../../format';
 import { t, tn } from '../../i18n';
 import { NewCustomerForm } from './billing/NewCustomerForm';
 import { SubscriptionBadge } from './billing/parts';
+import { ReadinessBadge } from './organization/ReadinessCard';
 
 /** The next date that matters: the end of a trial, a renewal, or the end of a cancelled one. */
 function NextDate({ o }: { o: OrganizationRow }) {
@@ -142,6 +143,7 @@ export function Organizations() {
                     <th scope="col">{t('Plan')}</th>
                     <th scope="col">{t('Status')}</th>
                     <th scope="col">{t('Staff accounts')}</th>
+                    <th scope="col">{t('Readiness')}</th>
                     <th scope="col">{t('Next date')}</th>
                     <th scope="col">{t('Price')}</th>
                     <th scope="col">{t('Invoices')}</th>
@@ -179,6 +181,9 @@ export function Organizations() {
                         </td>
                         <td>
                           {s ? seatsText(o.seatsUsed, o.seatLimit) : formatNumber(o.seatsUsed)}
+                        </td>
+                        <td>
+                          <ReadinessBadge percent={o.readinessPercent} />
                         </td>
                         <td>
                           <NextDate o={o} />

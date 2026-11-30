@@ -29,6 +29,7 @@ import {
   withdrawCancellation,
 } from './changes.js';
 import { BillingProfileInput, saveBillingProfile } from './profile.routes.js';
+import { readinessPercents } from './readiness.js';
 import {
   accountOf,
   addCycle,
@@ -257,11 +258,17 @@ adminBillingRouter.get('/organizations', async (req, res) => {
     .where(filters.length ? and(...filters) : undefined)
     .orderBy(asc(facilities.name));
   const seats = await seatsByFacility(rows.map((r) => r.facility.id));
+  // How ready each customer is (round 3, readiness.ts): operational counts only.
+  const readiness = await readinessPercents(
+    rows.map((r) => r.facility.id),
+    now,
+  );
   const all = rows.map((r) => ({
     facility: r.facility,
     subscription: r.subscription && r.plan ? subscriptionSummary(r.subscription, r.plan) : null,
     seatsUsed: seats.get(r.facility.id) ?? 0,
     seatLimit: r.subscription ? seatLimitOf(r.subscription) : null,
+    readinessPercent: readiness.get(r.facility.id) ?? 0,
     openInvoices: r.openInvoices,
     overdueInvoices: r.overdueInvoices,
     monthlyValueCents:

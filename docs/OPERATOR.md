@@ -152,7 +152,39 @@ Patients never count as seats. See hazard H74 in [CLINICAL-SAFETY.md](CLINICAL-S
 
 ## Change requests from directors
 
-To be written.
+Directors ask, the operator decides. On **Subscription and invoices** a facility's directors
+compare the plans that are offered (catalogue prices per month and per year, seats, their own plan
+marked; the price agreed with them stays on their plan) and send a request with a note:
+
+| Request                             | Offered when                                           | Approving does                                                                          |
+| ----------------------------------- | ------------------------------------------------------ | --------------------------------------------------------------------------------------- |
+| **Request more seats**              | the subscription has a seat limit                      | sets the total asked for at once; the price stays as agreed                             |
+| **Change plan**                     | another plan is offered                                | changes the plan now, with its catalogue price and seat limit                           |
+| **Switch to yearly/monthly**        | the subscription renews (no cancellation scheduled)    | schedules the new cycle for the renewal at the plan's price (during a trial: at once)   |
+| **Cancel at the end of the period** | it runs and is not suspended                           | schedules the cancellation; the director's note (required) is the reason in the history |
+| **Reactivate**                      | it is suspended, or cancelled at the end of the period | reactivates a suspended subscription, or withdraws the scheduled cancellation           |
+
+One request of each kind can wait at a time; a director withdraws it to ask again. The staff
+page's message "all seats are used" links straight to **Request more seats**. Notes must not
+contain patient information (a 10-digit number is refused). A request never changes anything by
+itself and never limits sign-in, accounts or clinical work.
+
+Waiting requests are counted on the **Platform overview** (with the oldest ones); approve or
+decline them on the facility's page under **Change requests from directors**:
+
+- **Approve** applies exactly what was asked with the same rules, history entries, audit and
+  notices to directors as your own changes on that page, in one step with the decision. An
+  optional note goes into the history and is shown to the directors. To agree on a price, approve
+  and then change the price as usual.
+- When the change is no longer possible – the plan is no longer offered, the subscription was
+  suspended, changed or has ended since – approving is refused with the reason and the request
+  stays waiting: **Decline** it with that reason.
+- **Decline** needs a reason; the directors read it. Nothing else changes.
+
+Every director of the facility is told of the decision in the app and by e-mail (an important
+notification); the decision is shown as the service operator's, without your name. Decisions are
+listed under **Administrative actions › Customers and billing**; requests and withdrawals are the
+facility's own actions and are not. A decided request is kept as it was decided.
 
 ## Invoices and payments
 
@@ -628,7 +660,36 @@ is left behind; an earlier `recover.txt` is never overwritten.
 
 ## Starting a customer
 
-To be written.
+1. **New customer** (Facilities and subscriptions): the facility, its billing details, the first
+   director's invitation and the subscription – usually a trial.
+2. The director activates the account with the link from the e-mail (valid 72 hours; **Users**
+   sends a new one) and sets up two-step sign-in.
+3. The director reads and accepts the service agreement and the data processing agreement on
+   **Subscription and invoices**, invites the staff and has them sign in.
+
+**Readiness** on the facility's page shows how far the customer has come, each step with the date
+it was done; the facility list shows it in per cent. The same steps appear on the directors'
+dashboard as **Getting started**, with links to where each is done, until every step is done.
+
+| Step                                               | Done when                                                                                        |
+| -------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| Invite a director                                  | the facility has an active director account                                                      |
+| A director activates the account                   | one of them has chosen a password                                                                |
+| A director turns on two-step sign-in               | one of the activated directors uses two-step sign-in                                             |
+| Complete the billing details                       | legal name, business number (NUI) and billing address are filled in (customers only)             |
+| Accept the agreements                              | no agreement waits for the facility's acceptance (customers only)                                |
+| Invite staff and have them activate their accounts | at least 3 staff other than directors have activated their accounts (disabled ones do not count) |
+| Staff sign in at least once a week                 | a staff member other than a director signed in within the last 7 days                            |
+
+Readiness is computed from accounts and the contract only – never from patients or records – and
+it never blocks anything. A facility without a running subscription is not asked for billing
+details or agreements. The downtime module records generated and downloaded packs, not printed
+ones, so printing the downtime pack is not a step: check it with the director (see
+[DOWNTIME.md](DOWNTIME.md)).
+
+**Trial ending, not ready** on the **Platform overview** lists the facilities whose trial ends
+within 14 days while their readiness is below 100 %, with the steps still open: call them before
+the first invoice.
 
 ## Ending a customer
 

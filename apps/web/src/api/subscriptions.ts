@@ -129,6 +129,8 @@ export interface OrganizationRow {
   seatsUsed: number;
   /** null = unlimited (or no subscription). */
   seatLimit: number | null;
+  /** How ready the facility is, 0–100 (round 3: accounts and contract only, never clinical). */
+  readinessPercent: number;
   openInvoices: number;
   overdueInvoices: number;
   monthlyValueCents: number;

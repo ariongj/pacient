@@ -73,6 +73,7 @@ import { operations } from './operations';
 import { changerequests } from './changerequests';
 import { notices } from './notices';
 import { offboarding } from './offboarding';
+import { takeover } from './takeover';
 
 export const sr: Record<string, string> = {
   ...common,
@@ -150,4 +151,5 @@ export const sr: Record<string, string> = {
   ...changerequests,
   ...notices,
   ...offboarding,
+  ...takeover,
 };

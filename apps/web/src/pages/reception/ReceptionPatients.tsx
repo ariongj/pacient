@@ -2,8 +2,8 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../../api/client';
-import type { PatientWithPortal } from '../../api/patients';
-import type { Page, PatientListItem } from '../../api/types';
+import type { PatientSearchPage, PatientWithPortal } from '../../api/patients';
+import type { PatientListItem } from '../../api/types';
 import {
   Alert,
   Button,
@@ -20,6 +20,7 @@ import {
 } from '../../components/ui';
 import { age, formatDate, fullName, humanize } from '../../format';
 import { GuardiansPanel } from '../shared/GuardiansPanel';
+import { ClosedFacilityResults } from '../shared/TakeOver';
 import {
   PortalActions,
   PortalBadge,
@@ -125,7 +126,7 @@ export function ReceptionPatients() {
   const q = useQuery({
     queryKey: ['patients', 'facility', submitted, page],
     queryFn: () =>
-      api<Page<PatientWithPortal>>('/patients', {
+      api<PatientSearchPage<PatientWithPortal>>('/patients', {
         query: { scope: 'facility', search: submitted || undefined, page, pageSize: 20 },
       }),
   });
@@ -175,82 +176,92 @@ export function ReceptionPatients() {
           </Button>
         </form>
         <QueryView query={q}>
-          {(d) =>
-            d.items.length ? (
-              <>
-                <Table caption={t('Registered patients')}>
-                  <thead>
-                    <tr>
-                      <th>{t('Name')}</th>
-                      <th>{t('National ID')}</th>
-                      <th>{t('Date of birth')}</th>
-                      <th>{t('Sex')}</th>
-                      <th>{t('Portal')}</th>
-                      <th>
-                        <span className="sr-only">{t('Actions')}</span>
-                      </th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {d.items.map((p) => (
-                      <tr key={p.id}>
-                        <td>
-                          <strong>
-                            {p.temporaryIdentity === 'UNIDENTIFIED'
-                              ? fullName(p)
-                              : `${p.lastName}, ${p.firstName}`}
-                          </strong>
-                        </td>
-                        <td className="mono">{p.nationalId}</td>
-                        <td>
-                          {formatDate(p.dateOfBirth)}{' '}
-                          <span className="muted">
-                            ({t('{age} y', { age: age(p.dateOfBirth) })})
-                          </span>
-                        </td>
-                        <td>{humanize(p.sex)}</td>
-                        <td>
-                          <PortalBadge patient={p} />
-                        </td>
-                        <td>
-                          <div className="row">
-                            <Button
-                              size="sm"
-                              onClick={() =>
-                                setBooking({ id: p.id, name: `${p.firstName} ${p.lastName}` })
-                              }
-                            >
-                              {t('Book')}
-                            </Button>
-                            <Button size="sm" variant="secondary" onClick={() => setEditing(p.id)}>
-                              {t('Edit contact')}
-                            </Button>
-                            <Button
-                              size="sm"
-                              variant="secondary"
-                              onClick={() => setGuardiansFor(p)}
-                            >
-                              {t('Guardians')}
-                            </Button>
-                            <PortalActions
-                              patient={p}
-                              onInvite={() => setInviting(p)}
-                              onResetTwoStep={() => setTwoStepFor(p)}
-                            />
-                          </div>
-                        </td>
+          {(d) => (
+            <>
+              {/* A patient of a facility that left the service, by exact national ID. */}
+              <ClosedFacilityResults key={submitted} patients={d.closedFacilityPatients} />
+              {d.items.length ? (
+                <>
+                  <Table caption={t('Registered patients')}>
+                    <thead>
+                      <tr>
+                        <th>{t('Name')}</th>
+                        <th>{t('National ID')}</th>
+                        <th>{t('Date of birth')}</th>
+                        <th>{t('Sex')}</th>
+                        <th>{t('Portal')}</th>
+                        <th>
+                          <span className="sr-only">{t('Actions')}</span>
+                        </th>
                       </tr>
-                    ))}
-                  </tbody>
-                </Table>
-                <Pagination page={d.page} totalPages={d.totalPages} onChange={setPage} />
-              </>
-            ) : (
-              <EmptyState title={t('No patients found')}>
-                <Link to="/reception/patients/new">{t('Register a new patient')}</Link>
-              </EmptyState>
-            )
-          }
+                    </thead>
+                    <tbody>
+                      {d.items.map((p) => (
+                        <tr key={p.id}>
+                          <td>
+                            <strong>
+                              {p.temporaryIdentity === 'UNIDENTIFIED'
+                                ? fullName(p)
+                                : `${p.lastName}, ${p.firstName}`}
+                            </strong>
+                          </td>
+                          <td className="mono">{p.nationalId}</td>
+                          <td>
+                            {formatDate(p.dateOfBirth)}{' '}
+                            <span className="muted">
+                              ({t('{age} y', { age: age(p.dateOfBirth) })})
+                            </span>
+                          </td>
+                          <td>{humanize(p.sex)}</td>
+                          <td>
+                            <PortalBadge patient={p} />
+                          </td>
+                          <td>
+                            <div className="row">
+                              <Button
+                                size="sm"
+                                onClick={() =>
+                                  setBooking({ id: p.id, name: `${p.firstName} ${p.lastName}` })
+                                }
+                              >
+                                {t('Book')}
+                              </Button>
+                              <Button
+                                size="sm"
+                                variant="secondary"
+                                onClick={() => setEditing(p.id)}
+                              >
+                                {t('Edit contact')}
+                              </Button>
+                              <Button
+                                size="sm"
+                                variant="secondary"
+                                onClick={() => setGuardiansFor(p)}
+                              >
+                                {t('Guardians')}
+                              </Button>
+                              <PortalActions
+                                patient={p}
+                                onInvite={() => setInviting(p)}
+                                onResetTwoStep={() => setTwoStepFor(p)}
+                              />
+                            </div>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </Table>
+                  <Pagination page={d.page} totalPages={d.totalPages} onChange={setPage} />
+                </>
+              ) : (
+                !d.closedFacilityPatients?.length && (
+                  <EmptyState title={t('No patients found')}>
+                    <Link to="/reception/patients/new">{t('Register a new patient')}</Link>
+                  </EmptyState>
+                )
+              )}
+            </>
+          )}
         </QueryView>
       </Card>
 

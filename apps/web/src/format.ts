@@ -237,6 +237,8 @@ export const ACTION_LABELS: Record<string, string> = {
   'user.phone.removed': 'Mobile number removed',
   'patient.merged': 'Duplicate records merged',
   'patient.unmerged': 'Record merge undone',
+  'patient.taken_over': 'Taken over from a facility that left the service',
+  'patient.take_over_refused': 'Take-over refused: the date of birth did not match',
   'auth.passkey.registered': 'Passkey added',
   'auth.passkey.removed': 'Passkey removed',
   'auth.passkey.login': 'Signed in with a passkey',

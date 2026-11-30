@@ -1,6 +1,12 @@
 import { and, eq, gt, isNull, sql } from 'drizzle-orm';
 import { db, type Executor } from '../../db/client.js';
-import { careAssignments, emergencyAccessGrants, patients, type Role } from '../../db/schema.js';
+import {
+  careAssignments,
+  emergencyAccessGrants,
+  facilities,
+  patients,
+  type Role,
+} from '../../db/schema.js';
 import { forbidden, HttpError, notFound } from '../../lib/errors.js';
 import type { AuthContext, RequestMeta } from '../../lib/http.js';
 import { AuditAction, auditSafe } from '../audit/audit.service.js';
@@ -15,7 +21,7 @@ import { assertLicensed } from '../licences/licences.service.js';
  * |------------|---------------------------------------------------------------|---------------------------|--------------|
  * | MINISTRY   | never                                                         | never                     | national*    |
  * | DIRECTOR   | never                                                         | own facility's patients   | own facility |
- * | DOCTOR     | care team (incl. while covering an absent colleague), or same-facility break-glass | own facility / care team  | –            |
+ * | DOCTOR     | care team (incl. while covering an absent colleague), or same-facility break-glass (also for patients of an inactive facility) | own facility / care team  | –            |
  * | NURSE      | care team (reads; writes observations, allergies, vaccines, MAR) | own facility / care team | –            |
  * | PHARMACIST | never in full – medication context only, via the pharmacy queue | via pharmacy queue only | –            |
  * | RECEPTION  | never                                                         | own facility's patients   | –            |
@@ -26,8 +32,12 @@ import { assertLicensed } from '../licences/licences.service.js';
  * |            | patient's own view, minus confidential visits; appointments-only scope sees no clinical data |
  *
  * (*) with small-cell suppression. Institution (facility) boundaries are never bypassed – not even
- * by emergency access; the only cross-facility path is an accepted referral. Grants and denials are
- * written to the audit trail, and patients can see who accessed their record.
+ * by emergency access; the only cross-facility path is an accepted referral. The one exception is a
+ * patient whose primary facility is inactive (it left the service): nobody there can refer any
+ * more, so a doctor elsewhere may use emergency access by the same rules, and staff of an active
+ * facility may take the patient into their facility's care (POST /patients/:id/take-over, H77).
+ * Grants and denials are written to the audit trail, and patients can see who accessed their
+ * record.
  */
 export type ClinicalAccessBasis = 'SELF' | 'GUARDIAN' | 'CARE_TEAM' | 'EMERGENCY';
 
@@ -76,6 +86,39 @@ export async function hasActiveCareAssignment(
     )
     .limit(1);
   return Boolean(row);
+}
+
+/**
+ * Whether a facility is inactive: it left the service (closed by the operator) or the Ministry
+ * deactivated it. Its staff can no longer refer its patients anywhere.
+ */
+export async function facilityIsInactive(
+  facilityId: string,
+  executor: Executor = db,
+): Promise<boolean> {
+  const [row] = await executor
+    .select({ isActive: facilities.isActive })
+    .from(facilities)
+    .where(eq(facilities.id, facilityId));
+  return row ? !row.isActive : false;
+}
+
+/**
+ * Break-glass covers the patients of the doctor's own facility and – so that a facility leaving
+ * never leaves a patient without emergency access (H77) – patients whose primary facility is
+ * inactive. The same rule applies when access is granted and each time it is used, so a grant
+ * ends early when another, active facility takes the patient over.
+ */
+export async function emergencyAccessCovers(
+  ctx: AuthContext,
+  patient: { primaryFacilityId: string },
+  executor: Executor = db,
+): Promise<boolean> {
+  if (ctx.role !== 'DOCTOR' || !ctx.facilityId) return false;
+  return (
+    patient.primaryFacilityId === ctx.facilityId ||
+    (await facilityIsInactive(patient.primaryFacilityId, executor))
+  );
 }
 
 export async function hasActiveEmergencyAccess(
@@ -280,8 +323,8 @@ export async function resolveClinicalReadAccess(
       }
       if (
         ctx.role === 'DOCTOR' &&
-        patient.primaryFacilityId === ctx.facilityId &&
-        (await hasActiveEmergencyAccess(ctx.userId, patientId))
+        (await hasActiveEmergencyAccess(ctx.userId, patientId)) &&
+        (await emergencyAccessCovers(ctx, patient))
       ) {
         return 'EMERGENCY';
       }
@@ -360,6 +403,15 @@ export async function assertDemographicsAccess(
       if (
         patient.primaryFacilityId === ctx.facilityId ||
         (await hasActiveCareAssignment(ctx.userId, patientId))
+      ) {
+        return patient;
+      }
+      // Emergency access to a patient of an inactive facility opens the chart, which needs the
+      // demographics too (for own patients the facility rule above already covers it).
+      if (
+        ctx.role === 'DOCTOR' &&
+        (await hasActiveEmergencyAccess(ctx.userId, patientId)) &&
+        (await emergencyAccessCovers(ctx, patient))
       ) {
         return patient;
       }

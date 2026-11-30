@@ -175,6 +175,12 @@ export const CORE_OPERATIONS: ModuleOperation[] = [
       body: obj({ reason: text(5, 500) }, ['reason']),
     },
   ),
+  op('post', '/patients/{id}/take-over', PAT, 'Take over a patient of a facility that left', {
+    access: 'RECEPTION, NURSE, DOCTOR, DIRECTOR of an active facility',
+    description:
+      'For a patient whose primary facility is inactive (it left the service), found by the exact national ID: the date of birth from the identity document must match the record exactly. In one transaction, under a lock on the patient: the primary facility becomes yours, the take-over is audited with both facility ids (in the patient’s access log) and the patient is told without clinical details. Returns the demographics. 403 when the patient’s facility is active or your own is not, 403 DATE_OF_BIRTH_MISMATCH (audited; details.attemptsLeft), 409 when the patient is already yours, merged (PATIENT_MERGED) or has a temporary number, 429 after three wrong dates by you for this patient within 24 hours.',
+    body: obj({ dateOfBirth: date }, ['dateOfBirth']),
+  }),
   op('post', '/patients/{id}/care-team', PAT, 'Add a doctor to the care team', {
     access: 'DOCTOR, NURSE, DIRECTOR',
     body: obj({ doctorId: { ...uuid, description: 'Defaults to the calling doctor' } }),

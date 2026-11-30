@@ -5,6 +5,7 @@ import {
   count,
   eq,
   exists,
+  gt,
   ilike,
   inArray,
   isNull,
@@ -15,8 +16,9 @@ import {
 } from 'drizzle-orm';
 import { z } from 'zod';
 import { isProd } from '../../config/env.js';
-import { db } from '../../db/client.js';
+import { db, type Executor } from '../../db/client.js';
 import {
+  auditLogs,
   bloodTypeEnum,
   CARE_TEAM_ROLES,
   careAssignments,
@@ -27,20 +29,33 @@ import {
   users,
   type Patient,
 } from '../../db/schema.js';
-import { badRequest, conflict, forbidden, HttpError, notFound } from '../../lib/errors.js';
+import {
+  badRequest,
+  conflict,
+  forbidden,
+  HttpError,
+  notFound,
+  tooManyRequests,
+} from '../../lib/errors.js';
 import { parse, requestMeta, requireAuth, type AuthContext } from '../../lib/http.js';
 import { paginated, PaginationSchema, toOffset } from '../../lib/pagination.js';
 import { authenticate, requireRole } from '../../middleware/auth.js';
 import {
   assertDemographicsAccess,
   assertNotMerged,
+  emergencyAccessCovers,
+  facilityIsInactive,
   getPatientOrThrow,
   hasActiveCareAssignment,
 } from '../access/policy.js';
 import { hasSecondFactor, revokeSessions } from '../admin/users.service.js';
 import { audit, AuditAction } from '../audit/audit.service.js';
 import { createInvitedUser, renewInvitation } from '../auth/invitations.js';
-import { notifyFacilityRole, notifyUsers } from '../notifications/notifications.service.js';
+import {
+  notifyFacilityRole,
+  notifyPatient,
+  notifyUsers,
+} from '../notifications/notifications.service.js';
 import { resetSecondFactors } from '../support/support.service.js';
 
 export const EMERGENCY_ACCESS_HOURS = 4;
@@ -99,6 +114,14 @@ const EmergencyBody = z.object({ reason: z.string().trim().min(10).max(1000) });
 const ReasonBody = z.object({
   reason: z.string().trim().min(5, 'Give a reason of at least 5 characters').max(500),
 });
+const TakeOverBody = z.object({
+  /** As written on the patient's identity document: must match the record exactly. */
+  dateOfBirth: z.string().date(),
+});
+
+/** Wrong dates of birth one person may give for one patient within TAKE_OVER_WINDOW_HOURS. */
+export const TAKE_OVER_MAX_FAILURES = 3;
+const TAKE_OVER_WINDOW_HOURS = 24;
 
 /** Roles that verify a patient's identity in person and may reset their two-step sign-in. */
 const IDENTITY_DESK = ['DIRECTOR', 'RECEPTION'] as const;
@@ -146,6 +169,51 @@ const inCareOf = (doctorId: string) =>
         ),
       ),
   ) as SQL<boolean>;
+
+/**
+ * A patient whose primary facility is inactive (it left the service) and whom the caller's own,
+ * active facility could take into care: name and date of birth only, as the registration's
+ * duplicate check shows. Looked up by the exact national ID only, so no partial or name search
+ * ever discloses another facility's patients. Null for staff of an inactive facility.
+ */
+async function closedFacilityPatient(ctx: AuthContext, nationalId: string) {
+  if (!ctx.facilityId || (await facilityIsInactive(ctx.facilityId))) return null;
+  const [row] = await db
+    .select({
+      id: patients.id,
+      firstName: patients.firstName,
+      lastName: patients.lastName,
+      dateOfBirth: patients.dateOfBirth,
+    })
+    .from(patients)
+    .innerJoin(facilities, eq(facilities.id, patients.primaryFacilityId))
+    .where(
+      and(
+        eq(patients.nationalId, nationalId),
+        isNull(patients.mergedIntoId),
+        isNull(patients.temporaryIdentity),
+        eq(facilities.isActive, false),
+        ne(patients.primaryFacilityId, ctx.facilityId),
+      ),
+    );
+  return row ?? null;
+}
+
+/** Wrong dates of birth this person gave for this patient's take-over in the recent window. */
+async function recentTakeOverFailures(executor: Executor, userId: string, patientId: string) {
+  const [row] = await executor
+    .select({ n: count() })
+    .from(auditLogs)
+    .where(
+      and(
+        eq(auditLogs.patientId, patientId),
+        eq(auditLogs.actorUserId, userId),
+        eq(auditLogs.action, AuditAction.PATIENT_TAKE_OVER_REFUSED),
+        gt(auditLogs.occurredAt, new Date(Date.now() - TAKE_OVER_WINDOW_HOURS * 3_600_000)),
+      ),
+    );
+  return row?.n ?? 0;
+}
 
 export const patientsRouter = Router();
 patientsRouter.use(authenticate);
@@ -199,16 +267,30 @@ patientsRouter.get(
         .offset(toOffset(q).offset),
       db.select({ total: count() }).from(patients).where(where),
     ]);
+    // The one exception to the facility boundary: a patient whose facility left the service has
+    // nobody left to refer them, so the exact national ID (read off the identity document) shows
+    // them for a take-over – in any list scope, since it is a look-up, not a list.
+    const closed =
+      q.search && /^\d{10}$/.test(q.search) ? await closedFacilityPatient(ctx, q.search) : null;
 
     if (q.search) {
       await audit({
         action: AuditAction.PATIENT_SEARCHED,
         actor: ctx,
         meta: requestMeta(req),
-        metadata: { scope: q.scope, resultCount: total?.total ?? 0 },
+        // Showing another facility's patient is in that patient's access log.
+        ...(closed ? { resourceType: 'patient', resourceId: closed.id, patientId: closed.id } : {}),
+        metadata: {
+          scope: q.scope,
+          resultCount: total?.total ?? 0,
+          ...(closed ? { closedFacilityMatch: true } : {}),
+        },
       });
     }
-    res.json(paginated(rows, total?.total ?? 0, q));
+    res.json({
+      ...paginated(rows, total?.total ?? 0, q),
+      closedFacilityPatients: closed ? [closed] : [],
+    });
   },
 );
 
@@ -225,7 +307,34 @@ patientsRouter.post('/', requireRole('DOCTOR', 'DIRECTOR', 'RECEPTION'), async (
     .select({ id: patients.id })
     .from(patients)
     .where(eq(patients.nationalId, input.nationalId));
-  if (existing) throw conflict('A patient with this national ID is already registered');
+  if (existing) {
+    // A patient of a facility that left the service is not registered twice: the registration
+    // page offers the take-over (with the date of birth) instead of a dead end.
+    const closed = await closedFacilityPatient(ctx, input.nationalId);
+    if (closed) {
+      await audit({
+        action: AuditAction.PATIENT_SEARCHED,
+        actor: ctx,
+        resourceType: 'patient',
+        resourceId: closed.id,
+        patientId: closed.id,
+        meta: requestMeta(req),
+        metadata: { via: 'REGISTRATION', closedFacilityMatch: true },
+      });
+      throw new HttpError(
+        409,
+        'PRIMARY_FACILITY_CLOSED',
+        'This patient is registered at a facility that has left the service. Take the patient into your facility’s care instead.',
+        {
+          patientId: closed.id,
+          firstName: closed.firstName,
+          lastName: closed.lastName,
+          dateOfBirth: closed.dateOfBirth,
+        },
+      );
+    }
+    throw conflict('A patient with this national ID is already registered');
+  }
 
   // Similar records are flagged for human review, never merged automatically.
   const possibleDuplicates = await db
@@ -314,6 +423,128 @@ patientsRouter.post('/', requireRole('DOCTOR', 'DIRECTOR', 'RECEPTION'), async (
 
   res.status(201).json(result);
 });
+
+/* ---------------------------------------------- take-over ------------------------------------ */
+
+/**
+ * Takes a patient whose primary facility is inactive (it left the service) into the caller's
+ * facility's care: from then on the patient is one of the facility's own – care team, records,
+ * online booking. Staff of an active facility do it after checking the identity document; the
+ * date of birth must match the record exactly. A wrong one is refused and audited, and counted per
+ * person and patient: after three within 24 hours that person waits. A patient of an active
+ * facility is never taken over (records cross facilities through a referral), nor a merged or
+ * temporary record. In one transaction, with the patient's row locked so that two facilities
+ * cannot both take the patient over: the primary facility changes, the take-over is audited (and
+ * so in the patient's access log) and the patient is told, without any clinical detail.
+ */
+patientsRouter.post(
+  '/:id/take-over',
+  requireRole('RECEPTION', 'NURSE', 'DOCTOR', 'DIRECTOR'),
+  async (req, res) => {
+    const ctx = requireAuth(req);
+    const { id } = parse(IdParam, req.params);
+    const { dateOfBirth } = parse(TakeOverBody, req.body ?? {});
+    const meta = requestMeta(req);
+    const toFacilityId = ctx.facilityId;
+    if (!toFacilityId) throw forbidden();
+
+    const outcome = await db.transaction(async (tx) => {
+      const [patient] = await tx.select().from(patients).where(eq(patients.id, id)).for('update');
+      if (!patient) throw notFound('Patient not found');
+      // Counted under the patient's lock, so guesses sent at the same moment are taken one by one.
+      const failures = await recentTakeOverFailures(tx, ctx.userId, id);
+      if (failures >= TAKE_OVER_MAX_FAILURES) return { kind: 'locked' } as const;
+      assertNotMerged(patient);
+      if (patient.primaryFacilityId === toFacilityId) {
+        throw conflict('This patient is already registered at your facility');
+      }
+      // Shared locks: neither facility is closed or reopened while the patient moves.
+      const involved = await tx
+        .select({ id: facilities.id, name: facilities.name, isActive: facilities.isActive })
+        .from(facilities)
+        .where(inArray(facilities.id, [patient.primaryFacilityId, toFacilityId]))
+        .for('share');
+      const from = involved.find((f) => f.id === patient.primaryFacilityId);
+      const to = involved.find((f) => f.id === toFacilityId);
+      if (!to?.isActive) {
+        throw forbidden('Only staff of an active facility can take a patient into care');
+      }
+      // Checked before the date of birth, so it can never be tried on another facility's patient.
+      if (from?.isActive !== false) {
+        throw forbidden(
+          'This patient is registered at another facility. Records are shared through a referral.',
+        );
+      }
+      if (patient.temporaryIdentity) {
+        throw conflict('A record with a temporary number cannot be taken over');
+      }
+      if (patient.dateOfBirth !== dateOfBirth) {
+        // Committed with the refusal (never the date given), so the next attempt counts it.
+        await audit(
+          {
+            action: AuditAction.PATIENT_TAKE_OVER_REFUSED,
+            actor: ctx,
+            outcome: 'DENIED',
+            resourceType: 'patient',
+            resourceId: id,
+            patientId: id,
+            meta,
+            metadata: { refused: 'DATE_OF_BIRTH_MISMATCH' },
+          },
+          tx,
+        );
+        return { kind: 'mismatch', attemptsLeft: TAKE_OVER_MAX_FAILURES - failures - 1 } as const;
+      }
+
+      const [moved] = await tx
+        .update(patients)
+        .set({ primaryFacilityId: toFacilityId })
+        .where(eq(patients.id, id))
+        .returning();
+      await audit(
+        {
+          action: AuditAction.PATIENT_TAKEN_OVER,
+          actor: ctx,
+          resourceType: 'patient',
+          resourceId: id,
+          patientId: id,
+          meta,
+          metadata: { fromFacilityId: patient.primaryFacilityId, toFacilityId },
+        },
+        tx,
+      );
+      await notifyPatient(
+        id,
+        {
+          type: 'registration',
+          title:
+            'Your registration facility is now {facility}: your previous facility has left the Pacient service',
+          vars: { facility: to.name },
+          link: '/portal/access-log',
+          important: true,
+        },
+        tx,
+      );
+      return { kind: 'taken', patient: moved! } as const;
+    });
+
+    if (outcome.kind === 'locked') {
+      throw tooManyRequests(
+        'Too many wrong dates of birth for this patient. Try again in 24 hours.',
+      );
+    }
+    if (outcome.kind === 'mismatch') {
+      throw new HttpError(
+        403,
+        'DATE_OF_BIRTH_MISMATCH',
+        'The date of birth does not match this patient’s record. Check the identity document.',
+        { attemptsLeft: outcome.attemptsLeft },
+      );
+    }
+    const { userId, ...rest } = outcome.patient;
+    res.json({ ...rest, hasPortalAccount: Boolean(userId) });
+  },
+);
 
 /* ---------------------------------------------- demographics --------------------------------- */
 
@@ -686,8 +917,10 @@ patientsRouter.post('/:id/emergency-access', requireRole('DOCTOR'), async (req, 
   const { reason } = parse(EmergencyBody, req.body);
   const patient = await getPatientOrThrow(id);
   assertNotMerged(patient);
-  // Break-glass is for urgent care inside the institution. It never crosses tenant boundaries.
-  if (patient.primaryFacilityId !== ctx.facilityId) {
+  // Break-glass is for urgent care inside the institution and never crosses tenant boundaries –
+  // except for a patient whose primary facility is inactive: a facility leaving the service must
+  // not leave its patients without emergency access (H77).
+  if (!(await emergencyAccessCovers(ctx, patient))) {
     throw forbidden('Emergency access is limited to patients of your facility');
   }
   const expiresAt = new Date(Date.now() + EMERGENCY_ACCESS_HOURS * 3_600_000);

@@ -62,6 +62,7 @@ import { sqOperations } from './sq-operations.js';
 import { sqChangerequests } from './sq-changerequests.js';
 import { sqNotices } from './sq-notices.js';
 import { sqOffboarding } from './sq-offboarding.js';
+import { sqPatients } from './sq-patients.js';
 
 export const sq: Record<string, string> = {
   ...sqCore,
@@ -128,4 +129,5 @@ export const sq: Record<string, string> = {
   ...sqChangerequests,
   ...sqNotices,
   ...sqOffboarding,
+  ...sqPatients,
 };

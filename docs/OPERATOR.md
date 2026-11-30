@@ -816,6 +816,16 @@ accounts, clinical work – until you close it (hazards H74 and H77 in
    inactive, a subscription still running ends on the agreed date, the export is deleted from the
    server, and every active Ministry account is told.
 
+**The patients afterwards.** Closing changes nothing for the patients: their records and portal
+accounts stay, and so does their link to the closed facility – where nobody can refer them any
+more. So another facility takes them into its care when they come: reception, a nurse, a doctor or
+a director there finds the patient by the exact national ID (or registers it and is offered the
+take-over) and confirms the date of birth from the identity document; from then on the patient is
+that facility's own, and is told. Until then a doctor anywhere can use emergency access. You take
+no part in it and never see these patients. When you schedule the end, warn the facility that its
+patients can register at another facility, so that it tells them before it closes (hazard H77 in
+[CLINICAL-SAFETY.md](CLINICAL-SAFETY.md)).
+
 **The facility stays after all.** Before you schedule it, the director withdraws the request. Once
 it is scheduled the end is agreed in the contract, so only you withdraw it: on the facility's word,
 **Withdraw: the facility stays** on its page, with a note. Nothing changes for the facility, an

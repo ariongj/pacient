@@ -2,6 +2,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useRef, useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { api, ApiError } from '../../api/client';
+import type { ClosedFacilityConflict } from '../../api/patients';
 import type { Demographics } from '../../api/types';
 import {
   Alert,
@@ -19,6 +20,7 @@ import {
 import { useUser } from '../../auth/AuthContext';
 import { formatDate } from '../../format';
 import { BookAppointmentDialog } from '../reception/BookAppointmentDialog';
+import { ClosedFacilityConflictPanel } from '../shared/TakeOver';
 import { t } from '../../i18n';
 
 const SEX = ['FEMALE', 'MALE', 'OTHER', 'UNKNOWN'] as const;
@@ -32,8 +34,10 @@ interface Candidate {
 }
 
 interface RegisterResult {
-  patient: Demographics;
+  patient: Pick<Demographics, 'id' | 'firstName' | 'lastName'>;
   activationUrl?: string;
+  /** Taken over from a facility that left the service instead of registered anew. */
+  takenOver?: boolean;
 }
 
 export function RegisterPatient() {
@@ -47,6 +51,9 @@ export function RegisterPatient() {
   const [confirmed, setConfirmed] = useState(false);
   const [result, setResult] = useState<RegisterResult | null>(null);
   const [booking, setBooking] = useState(false);
+  // The national ID belongs to a patient of a facility that left the service: take-over instead.
+  const [closedFacility, setClosedFacility] = useState<ClosedFacilityConflict | null>(null);
+  const [submittedDateOfBirth, setSubmittedDateOfBirth] = useState('');
 
   const register = useMutation({
     mutationFn: (body: Record<string, unknown>) =>
@@ -61,12 +68,17 @@ export function RegisterPatient() {
         setCandidates((err.details as Candidate[]) ?? []);
         setConfirmed(false);
       }
+      if (err instanceof ApiError && err.code === 'PRIMARY_FACILITY_CLOSED') {
+        setClosedFacility(err.details as ClosedFacilityConflict);
+      }
     },
   });
 
   function onSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const { createPortalAccount, ...v } = formValues(e.currentTarget);
+    setClosedFacility(null);
+    setSubmittedDateOfBirth(v.dateOfBirth ?? '');
     register.mutate({
       ...compact(v),
       createPortalAccount: createPortalAccount === 'on',
@@ -81,13 +93,21 @@ export function RegisterPatient() {
         <Card>
           <Alert
             tone="success"
-            title={t('{name} has been registered.', {
-              name: `${result.patient.firstName} ${result.patient.lastName}`,
-            })}
+            title={
+              result.takenOver
+                ? t('{name} is now a patient of your facility.', {
+                    name: `${result.patient.firstName} ${result.patient.lastName}`,
+                  })
+                : t('{name} has been registered.', {
+                    name: `${result.patient.firstName} ${result.patient.lastName}`,
+                  })
+            }
           >
             {isReception
               ? t('The patient is registered at your facility. The next step is an appointment.')
-              : t('You have been added to the patient’s care team.')}
+              : result.takenOver
+                ? t('Join the care team from the chart to open the record.')
+                : t('You have been added to the patient’s care team.')}
           </Alert>
           {result.activationUrl && (
             <Alert tone="info" title={t('Portal activation link')}>
@@ -138,7 +158,9 @@ export function RegisterPatient() {
   }
 
   const isDuplicateError =
-    register.error instanceof ApiError && register.error.code === 'POSSIBLE_DUPLICATE';
+    register.error instanceof ApiError &&
+    (register.error.code === 'POSSIBLE_DUPLICATE' ||
+      register.error.code === 'PRIMARY_FACILITY_CLOSED');
 
   return (
     <>
@@ -286,6 +308,16 @@ export function RegisterPatient() {
             </Button>
           </div>
         </form>
+        {closedFacility && (
+          <ClosedFacilityConflictPanel
+            conflict={closedFacility}
+            dateOfBirth={submittedDateOfBirth}
+            onDone={(patient) => {
+              setClosedFacility(null);
+              setResult({ patient, takenOver: true });
+            }}
+          />
+        )}
       </Card>
     </>
   );

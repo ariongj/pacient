@@ -8,7 +8,7 @@ The policy lives in one place: `apps/api/src/modules/access/policy.ts`.
 | Role       | Identifiable clinical record                                                                                | Demographics                                                             | Aggregates                      |
 | ---------- | ----------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------ | ------------------------------- |
 | Patient    | Own record, read-only; only **released** results and **signed** notes                                       | Own                                                                      | –                               |
-| Doctor     | Active care relationship, or emergency access **within the same facility**                                  | Own facility, own care team                                              | –                               |
+| Doctor     | Active care relationship, or emergency access **within the same facility** (or a closed one's patients)     | Own facility, own care team                                              | –                               |
 | Nurse      | Care team: read; record vitals, reported allergies, vaccinations, medication administration                 | Own facility, own care team                                              | –                               |
 | Pharmacist | Never in full – medication context of prescriptions in the facility queue (audited, visible to the patient) | Via the queue only                                                       | –                               |
 | Reception  | Never                                                                                                       | Own facility's registered patients                                       | –                               |
@@ -17,7 +17,16 @@ The policy lives in one place: `apps/api/src/modules/access/policy.ts`.
 | Platform   | Never                                                                                                       | Never (patient account data only, looked up by exact e-mail for support) | Operational counts only         |
 
 - **Institution boundaries.** Patient search, care-team assignment and emergency access never cross
-  facilities. A national ID match at another facility is not disclosed.
+  facilities. A national ID match at another facility is not disclosed. The one exception is a
+  patient whose primary facility is inactive (it left the service), whom nobody there can refer:
+  an exact national-ID search by reception, nurses, doctors and directors of an active facility
+  shows the patient's name and date of birth (partial and name searches never do; each disclosure
+  is in the patient's access log), staff of that facility can take the patient into its care with
+  the date of birth from the identity document (wrong dates audited, three per person and patient
+  in 24 hours), and a doctor can use emergency access by the usual rules. The take-over is one
+  audited transaction under a row lock, and the patient is told; the operator and the Ministry
+  can do none of it (`apps/api/src/modules/patients/patients.routes.ts`, POST
+  `/patients/:id/take-over`).
 - **Emergency ("break-glass") access.** Doctors only; mandatory free-text reason (≥ 10 chars);
   expires after 4 hours; written to the audit trail; surfaced on the director's dashboard and audit
   review; visible to the patient with the stated reason.

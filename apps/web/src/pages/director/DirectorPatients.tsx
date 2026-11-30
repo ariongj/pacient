@@ -1,8 +1,8 @@
-import { t } from '../../i18n';
+import { t, tn } from '../../i18n';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState, type FormEvent } from 'react';
 import { api } from '../../api/client';
-import type { PatientWithPortal } from '../../api/patients';
+import type { PatientSearchPage, PatientWithPortal } from '../../api/patients';
 import type { CareTeamMember, Page, PatientListItem, StaffMember } from '../../api/types';
 import {
   Button,
@@ -21,6 +21,7 @@ import {
 } from '../../components/ui';
 import { age, formatDate, fullName, humanize } from '../../format';
 import { GuardiansPanel } from '../shared/GuardiansPanel';
+import { ClosedFacilityResults } from '../shared/TakeOver';
 import {
   PortalActions,
   PortalBadge,
@@ -159,7 +160,9 @@ export function DirectorPatients() {
   const query = useQuery({
     queryKey: ['patients', 'facility', search, page],
     queryFn: () =>
-      api<Page<PatientWithPortal>>('/patients', { query: { scope: 'facility', search, page } }),
+      api<PatientSearchPage<PatientWithPortal>>('/patients', {
+        query: { scope: 'facility', search, page },
+      }),
   });
 
   return (
@@ -192,71 +195,81 @@ export function DirectorPatients() {
           </Button>
         </form>
         <QueryView query={query}>
-          {(data) =>
-            data.items.length === 0 ? (
-              <EmptyState title={t('No patients found')} />
-            ) : (
-              <>
-                <p className="muted">{data.total} patients</p>
-                <Table caption={t('Patients registered at this facility')}>
-                  <thead>
-                    <tr>
-                      <th scope="col">{t('Name')}</th>
-                      <th scope="col">{t('National ID')}</th>
-                      <th scope="col">{t('Date of birth')}</th>
-                      <th scope="col">{t('Sex')}</th>
-                      <th scope="col">{t('Portal')}</th>
-                      <th scope="col">
-                        <span className="sr-only">{t('Actions')}</span>
-                      </th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {data.items.map((p) => (
-                      <tr key={p.id}>
-                        <td>
-                          <strong>{fullName(p)}</strong>
-                        </td>
-                        <td>
-                          <code>{p.nationalId}</code>
-                        </td>
-                        <td>
-                          {formatDate(p.dateOfBirth)}{' '}
-                          <span className="muted">
-                            ({t('{age} y', { age: age(p.dateOfBirth) })})
-                          </span>
-                        </td>
-                        <td>{humanize(p.sex)}</td>
-                        <td>
-                          <PortalBadge patient={p} />
-                        </td>
-                        <td>
-                          <div className="row">
-                            <Button size="sm" variant="secondary" onClick={() => setCareTeamFor(p)}>
-                              {t('Care team')}
-                            </Button>
-                            <Button
-                              size="sm"
-                              variant="secondary"
-                              onClick={() => setGuardiansFor(p)}
-                            >
-                              {t('Guardians')}
-                            </Button>
-                            <PortalActions
-                              patient={p}
-                              onInvite={() => setInviteFor(p)}
-                              onResetTwoStep={() => setTwoStepFor(p)}
-                            />
-                          </div>
-                        </td>
+          {(data) => (
+            <>
+              {/* A patient of a facility that left the service, by exact national ID. */}
+              <ClosedFacilityResults key={search} patients={data.closedFacilityPatients} />
+              {data.items.length === 0 ? (
+                !data.closedFacilityPatients?.length && (
+                  <EmptyState title={t('No patients found')} />
+                )
+              ) : (
+                <>
+                  <p className="muted">{tn(data.total, '{count} patient', '{count} patients')}</p>
+                  <Table caption={t('Patients registered at this facility')}>
+                    <thead>
+                      <tr>
+                        <th scope="col">{t('Name')}</th>
+                        <th scope="col">{t('National ID')}</th>
+                        <th scope="col">{t('Date of birth')}</th>
+                        <th scope="col">{t('Sex')}</th>
+                        <th scope="col">{t('Portal')}</th>
+                        <th scope="col">
+                          <span className="sr-only">{t('Actions')}</span>
+                        </th>
                       </tr>
-                    ))}
-                  </tbody>
-                </Table>
-                <Pagination page={data.page} totalPages={data.totalPages} onChange={setPage} />
-              </>
-            )
-          }
+                    </thead>
+                    <tbody>
+                      {data.items.map((p) => (
+                        <tr key={p.id}>
+                          <td>
+                            <strong>{fullName(p)}</strong>
+                          </td>
+                          <td>
+                            <code>{p.nationalId}</code>
+                          </td>
+                          <td>
+                            {formatDate(p.dateOfBirth)}{' '}
+                            <span className="muted">
+                              ({t('{age} y', { age: age(p.dateOfBirth) })})
+                            </span>
+                          </td>
+                          <td>{humanize(p.sex)}</td>
+                          <td>
+                            <PortalBadge patient={p} />
+                          </td>
+                          <td>
+                            <div className="row">
+                              <Button
+                                size="sm"
+                                variant="secondary"
+                                onClick={() => setCareTeamFor(p)}
+                              >
+                                {t('Care team')}
+                              </Button>
+                              <Button
+                                size="sm"
+                                variant="secondary"
+                                onClick={() => setGuardiansFor(p)}
+                              >
+                                {t('Guardians')}
+                              </Button>
+                              <PortalActions
+                                patient={p}
+                                onInvite={() => setInviteFor(p)}
+                                onResetTwoStep={() => setTwoStepFor(p)}
+                              />
+                            </div>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </Table>
+                  <Pagination page={data.page} totalPages={data.totalPages} onChange={setPage} />
+                </>
+              )}
+            </>
+          )}
         </QueryView>
       </Card>
 

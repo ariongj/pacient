@@ -230,7 +230,7 @@ _likelihood / severity → rating_.
 | H74 | Clinicians lose access to patient records because a facility's subscription lapsed                   | Unpaid invoice, suspension, cancellation or expiry of the facility's subscription                    | Delayed or unsafe care; records unavailable during treatment                                          | Medium / Catastrophic → 4 | The subscription status never affects sign-in, existing accounts or clinical access; it only stops new staff accounts when seats run out or the subscription is suspended, cancelled or expired – a disabled account can always be enabled again (a director even with every seat used); directors are warned 7 days ahead and by a banner; suspension only after a grace period after the due date; tested (`API/modules/subscriptions/`; T/subscriptions.test.ts)                                                                                                                      | Very low / Catastrophic → 2   | Contracts with facilities keep clinical access during payment disputes; accounts are never disabled for non-payment                                                             |
 | H75 | A clinician cannot open the workspace at the start of a shift                                        | The terms of use or privacy notice must be accepted, or the service that checks or records it fails  | Delay in care                                                                                         | Low / Major → 2           | Acceptance is one screen with one click; if the check fails or is slow, or the acceptance cannot be recorded (error, no answer in 10 s, unresolved conflict: Continue – asked again next time), the workspace opens anyway (fails open) and, once open, is never replaced in that session – a late answer or a version published meanwhile waits for the next sign-in; the operator publishes a new version only when needed (`web/components/LegalGate.tsx`; T/platform.test.ts; browser check `scripts/legal-gate-check.mjs` before each release)                                      | Very low / Major → 1          | Publish new versions outside peak hours and announce them with the notice to users                                                                                              |
 | H76 | An operator account action hits the wrong person or is misused                                       | Disabling, two-step reset or role change of a clinician by the platform administrator                | A clinician locked out during duty; access given to the wrong person                                  | Low / Major → 2           | Reasons required, audited in the same transaction; two-step reset notified; nothing on one's own account; the last administrator stays, even under concurrent changes; role or facility changes wait for care teams, result cover and unreviewed results (hand over first), unlink the old profession's licence and end all sessions; cover only at the doctor's current facility; reviews never revoke moved accounts; patients' two-step reset stays with the facility; deceased patients' accounts stay closed (`API/modules/admin/`; T/admin-users.test.ts)                          | Very low / Major → 1          | Operator procedure: verify identity before resets; two administrators review the audit monthly                                                                                  |
-| H77 | A facility leaves the service and a patient's history is lost or unavailable                         | The facility's staff accounts close at the end of its contract; its export is lost or never made     | Earlier diagnoses, medicines, allergies and results unknown to the next carer; unsafe care            | Medium / Major → 3        | Closing disables only the facility's staff accounts: no record, document or patient account is deleted, all stay in the national record for the patient and every facility that treats them; never automatic, only after the agreed end date and a director's confirmation, nothing restricted until then (H74); open admissions, appointments, referrals and orders shown first; an export of each patient's whole record encrypted to the facility's key (`API/modules/offboarding/`; T/offboarding.test.ts)                                                                           | Very low / Major → 1          | Directors hand over admitted patients, booked appointments and waiting referrals before the end; the contract says who keeps the facility's export key                          |
+| H77 | A facility leaves the service and a patient's history is lost or unavailable                         | The facility's staff accounts close at the end of its contract; its export is lost or never made     | Earlier diagnoses, medicines, allergies and results unknown to the next carer; unsafe care            | Medium / Major → 3        | Closing disables only staff accounts and deletes nothing; never automatic, only after the agreed date and a director's confirmation (H74); open work shown first; encrypted export (`API/modules/offboarding/`; T/offboarding.test.ts). Then an active facility finds the patient by exact national ID only and takes them into its care with the date of birth from the identity document (failures audited and limited), in one locked, audited transaction, the patient told; emergency access open meanwhile (`API/modules/patients/`; T/patient-takeover.test.ts)                   | Very low / Major → 2          | Hand over admitted patients, appointments and referrals before the end; warn the facility its patients can register elsewhere; the contract names the export key's keeper       |
 
 **H74 – agreements, billing and requests never restrict care.** The service agreement and the
 data processing agreement each state that clinical access is never withheld for non-payment. A
@@ -242,17 +242,45 @@ requests to the operator change nothing about sign-in, existing accounts or acce
 
 **H77 – a facility leaving never takes a patient's history with it.** Ending a customer is about
 the facility's staff accounts and its contract, never about health data: patient records,
-documents and portal accounts stay in the national record, visible to the patient and to every
-facility that treats them. A director asks, the operator schedules the end with the date agreed in
-the contract, and the operator closes only once that date has passed and a director has confirmed
-"We have our data, close our accounts" – never automatically. Until closing, sign-in, accounts and
-clinical work are unchanged (H74). Before confirming, the directors see the work still open at the
-facility (patients admitted or in the emergency department, appointments to come, referrals
-waiting, laboratory orders without a result). The facility takes a copy of its patients' records –
-a FHIR `Patient/$everything` bundle per patient whose primary facility it is, with the metadata of
-their documents – encrypted to its own age key, checked by its SHA-256 and downloaded once per link;
-each download is in each patient's access log. Closing disables staff accounts only, ends their
-sessions and tells the Ministry (`API/modules/offboarding/`; T/offboarding.test.ts).
+documents and portal accounts stay in the national record. A director asks, the operator schedules
+the end with the date agreed in the contract, and the operator closes only once that date has
+passed and a director has confirmed "We have our data, close our accounts" – never automatically.
+Until closing, sign-in, accounts and clinical work are unchanged (H74). Before confirming, the
+directors see the work still open at the facility (patients admitted or in the emergency
+department, appointments to come, referrals waiting, laboratory orders without a result). The
+facility takes a copy of its patients' records – a FHIR `Patient/$everything` bundle per patient
+whose primary facility it is, with the metadata of their documents – encrypted to its own age key,
+checked by its SHA-256 and downloaded once per link; each download is in each patient's access
+log. Closing disables staff accounts only, ends their sessions and tells the Ministry
+(`API/modules/offboarding/`; T/offboarding.test.ts).
+
+Closing leaves the patients' primary facility pointing at a facility nobody works at any more, and
+nobody there can refer them. Records normally cross facilities only through a referral, so without
+a further control the next carer could not reach the history. Care teams, ward and emergency
+admissions elsewhere keep their access; everyone else reaches the record in one of two ways. **The
+patient is taken into care**: reception, nurses, doctors and directors of an active facility search
+by the exact national ID (from the identity document) and see the patient – name and date of birth
+only, marked as registered at a facility that has left the service; partial and name searches never
+show another facility's patients, and every such disclosure is in the patient's access log.
+Registering that national ID again is refused with the take-over offered instead (409
+`PRIMARY_FACILITY_CLOSED`). The take-over asks for the date of birth on the identity document,
+which must match the record exactly; a wrong one is refused and audited (never with the date given),
+and after three per person and patient within 24 hours that person waits. It is never possible for
+a patient whose facility is active, a merged record or a temporary record, and only staff of an
+active facility do it (not the operator, the Ministry or patients). In one transaction, under a lock
+on the patient's row so that two facilities taking over at the same moment cannot both win, the
+primary facility becomes the caller's, the take-over is audited with both facilities (in the
+patient's access log) and the patient is told in the portal and by e-mail, without clinical detail.
+From then on the patient is the facility's own: its clinicians join the care team, read the record
+and the patient books its doctors online. **In an emergency, before any take-over**, a doctor of any
+facility may use emergency access to such a patient by the usual rules (a reason, four hours, the
+director's review, visible to the patient); a later take-over by another facility ends that access
+early. (`API/modules/patients/patients.routes.ts`, `API/modules/access/policy.ts`;
+T/patient-takeover.test.ts.) What remains is a carer who registers the patient under a mistyped
+national ID: that creates a second record at the new facility, as the duplicate check by name and
+date of birth looks only within the facility. Reception therefore searches by the national ID on
+the identity document before registering, and the operator warns the leaving facility that its
+patients can register elsewhere, so that it tells them.
 
 ## 4. Residual risk summary and conditions for go-live
 

@@ -98,6 +98,13 @@ export const AuditAction = {
   PATIENT_UNMERGED: 'patient.unmerged',
   TEMPORARY_PATIENT_REGISTERED: 'patient.temporary.registered',
   PATIENT_IDENTITY_CONFIRMED: 'patient.identity.confirmed',
+  /**
+   * Another facility took over a patient whose primary facility had left the service (metadata:
+   * fromFacilityId and toFacilityId only). In the patient's access log.
+   */
+  PATIENT_TAKEN_OVER: 'patient.taken_over',
+  /** A take-over refused because the date of birth did not match (metadata: a code, never the date). */
+  PATIENT_TAKE_OVER_REFUSED: 'patient.take_over_refused',
   BIRTH_REGISTERED: 'birth.registered',
   CARE_UNIT_CHANGED: 'care_unit.changed',
   UNIT_STAFF_CHANGED: 'care_unit.staff_changed',

@@ -62,6 +62,7 @@ import { srOperations } from './sr-operations.js';
 import { srChangerequests } from './sr-changerequests.js';
 import { srNotices } from './sr-notices.js';
 import { srOffboarding } from './sr-offboarding.js';
+import { srPatients } from './sr-patients.js';
 
 export const sr: Record<string, string> = {
   ...srCore,
@@ -128,4 +129,5 @@ export const sr: Record<string, string> = {
   ...srChangerequests,
   ...srNotices,
   ...srOffboarding,
+  ...srPatients,
 };

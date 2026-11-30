@@ -75,6 +75,16 @@ when the offboarding is closed. Nothing is removed from the national record:
 the patients keep their records and portal accounts (`apps/api/src/modules/offboarding/`,
 docs/OPERATOR.md, Ending a customer).
 
+**Patients of a facility that has left:** nobody at the closed facility can refer its patients any
+more, so another facility may take a patient into its care (for care and treatment). Only an exact
+national-ID search by reception, nurses, doctors or directors of an active facility shows such a
+patient, with name and date of birth only (partial and name searches never do), and that
+disclosure is recorded in the patient's access log. The take-over needs the date of birth from the
+identity document; wrong dates are recorded without the date given. It moves only the patient's
+registration facility, is in the patient's access log, and the patient is told without any
+clinical detail; the operator and the Ministry take no part in it
+(`apps/api/src/modules/patients/patients.routes.ts`; CLINICAL-SAFETY.md, H77).
+
 **International transfers:** none. All data is hosted in Kosovo; providers that would transfer
 data outside the country must not be configured without a new assessment.
 

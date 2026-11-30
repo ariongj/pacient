@@ -253,8 +253,15 @@ const OPERATIONS: Operation[] = [
     path: '/patients',
     tag: 'Patients',
     summary: 'Search patients you may see',
+    description:
+      'Patients of your own facility (or, for doctors and nurses with scope=mine, in your care). Searches never cross the facility boundary, with one exception: an exact 10-digit national ID that belongs to a patient whose primary facility is inactive (it left the service) is returned in `closedFacilityPatients` – id, name and date of birth only – so that your active facility can take the patient over (POST /patients/{id}/take-over). Recorded in that patient’s access log. Partial and name searches never return it.',
     auth: 'user',
-    params: [{ name: 'q', in: 'query', schema: str() }, ...page],
+    access: 'DOCTOR, NURSE, DIRECTOR, RECEPTION',
+    params: [
+      { name: 'search', in: 'query', schema: str({ maxLength: 100 }) },
+      { name: 'scope', in: 'query', schema: { type: 'string', enum: ['mine', 'facility'] } },
+      ...page,
+    ],
   },
   {
     method: 'post',
@@ -263,6 +270,10 @@ const OPERATIONS: Operation[] = [
     summary: 'Register a patient',
     auth: 'user',
     access: 'DOCTOR, RECEPTION, DIRECTOR',
+    responses: {
+      '409':
+        'CONFLICT – the national ID is registered; POSSIBLE_DUPLICATE – same name and date of birth at your facility (details: the candidates); PRIMARY_FACILITY_CLOSED – the national ID belongs to a patient whose facility left the service (details: patientId, firstName, lastName, dateOfBirth): take the patient over instead',
+    },
   },
   {
     method: 'get',
@@ -285,6 +296,8 @@ const OPERATIONS: Operation[] = [
     path: '/patients/{id}/emergency-access',
     tag: 'Patients',
     summary: 'Break-glass access (audited, reviewed)',
+    description:
+      'For a patient of your own facility, or of an inactive facility (one that left the service, so that its patients are never without emergency access). A reason, four hours, reviewed by your director, visible to the patient.',
     auth: 'user',
     access: 'DOCTOR',
     params: [pathId()],

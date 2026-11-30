@@ -497,7 +497,8 @@ describe('bank details, VAT and invoice numbering', () => {
     const [after] = await db.select().from(platformSettings).where(eq(platformSettings.id, 1));
     expect(after).toEqual(before);
 
-    // The page sends every field back: unchanged bank details with a new notice ask for nothing.
+    // The page sends every field back: unchanged bank details with new support hours ask for
+    // nothing.
     const page = (await api().get('/api/v1/admin/settings').set(bearer(adminToken))).body;
     const fields = Object.fromEntries(
       [
@@ -515,13 +516,13 @@ describe('bank details, VAT and invoice numbering', () => {
         'vatRateBp',
         'trialDays',
         'graceDays',
-        'noticeTone',
+        'supportHours',
       ].map((k) => [k, page[k]]),
     );
-    const notice = await putSettings({ ...fields, noticeText: `${tag} maintenance tonight` });
-    expect(notice.status).toBe(200);
-    expect(notice.body.noticeText).toBe(`${tag} maintenance tonight`);
-    await putSettings({ noticeText: null });
+    const hours = await putSettings({ ...fields, supportHours: `${tag} Mon–Fri 08–16` });
+    expect(hours.status).toBe(200);
+    expect(hours.body.supportHours).toBe(`${tag} Mon–Fri 08–16`);
+    await putSettings({ supportHours: null });
 
     for (const change of changes) {
       const res = await putSettings(change).set(REAUTH);
@@ -581,7 +582,7 @@ describe('bank details, VAT and invoice numbering', () => {
       );
     expect(audited!.metadata).toEqual({ fields: ['operatorIban'] });
 
-    // The bank name too; VAT, the prefix or the notice alone tell nobody.
+    // The bank name too; VAT, the prefix or the support hours alone tell nobody.
     expect(
       (await putSettings({ operatorBank: `${tag} Third Bank` }, actorToken).set(REAUTH)).status,
     ).toBe(200);
@@ -589,7 +590,7 @@ describe('bank details, VAT and invoice numbering', () => {
     expect(
       (await putSettings({ vatRateBp: 0, invoicePrefix: 'PAC' }, actorToken).set(REAUTH)).status,
     ).toBe(200);
-    expect((await putSettings({ noticeText: null }, actorToken)).status).toBe(200);
+    expect((await putSettings({ supportHours: null }, actorToken)).status).toBe(200);
     expect(await bankNotices(colleague.id)).toHaveLength(2);
   });
 
@@ -623,8 +624,10 @@ describe('bank details, VAT and invoice numbering', () => {
     const res = await putSettings({ operatorIban: IBAN_B }, actorToken).set(REAUTH);
     expect(res.status).toBe(200);
     // A later change of something else does not hide it.
-    expect((await putSettings({ noticeText: `${tag} later notice` }, actorToken)).status).toBe(200);
-    await putSettings({ noticeText: null }, actorToken);
+    expect((await putSettings({ supportHours: `${tag} later hours` }, actorToken)).status).toBe(
+      200,
+    );
+    await putSettings({ supportHours: null }, actorToken);
 
     const card = await api().get('/api/v1/admin/settings/bank-change').set(bearer(adminToken));
     expect(card.status).toBe(200);

@@ -72,6 +72,11 @@ Connections are encrypted; staff use two-step sign-in; access follows your care;
 # How long
 Health records are kept for the periods set by the national rules for health records. Account data and logs are kept as long as needed for security and accountability.
 
+# Cookies and storage on your device
+- One cookie keeps you signed in. It is strictly necessary for the service, holds nothing about you or your health, is read only by Pacient's server and ends when you sign out or the session expires.
+- Your browser keeps a few preferences on your device: the language you chose and your last choices (for example the modules you pinned), and – when you install Pacient as an app – the application itself, so that it starts faster. Health information is not kept in your browser's storage.
+- Pacient uses no tracking or advertising cookies and no analytics of other companies.
+
 # Your rights
 - See your record and download a copy in the portal.
 - See who viewed your record (the access log).
@@ -138,6 +143,11 @@ Lidhjet janë të enkriptuara; stafi përdor hyrjen me dy hapa; qasja i ndjek ku
 # Sa kohë ruhen
 Kartelat shëndetësore ruhen për afatet e përcaktuara nga rregullat kombëtare për kartelat shëndetësore. Të dhënat e llogarisë dhe regjistrat ruhen aq sa nevojitet për sigurinë dhe llogaridhënien.
 
+# Cookies dhe ruajtja në pajisjen tuaj
+- Një cookie ju mban të kyçur. Ajo është rreptësisht e nevojshme për shërbimin, nuk përmban asgjë për ju apo për shëndetin tuaj, lexohet vetëm nga serveri i Pacient dhe mbaron kur dilni ose kur sesioni skadon.
+- Shfletuesi ruan në pajisjen tuaj disa preferenca: gjuhën që keni zgjedhur dhe zgjedhjet tuaja të fundit (p.sh. modulet që keni fiksuar), dhe – kur e instaloni Pacient si aplikacion – vetë aplikacionin, që të hapet më shpejt. Informacionet shëndetësore nuk ruhen në hapësirën e shfletuesit tuaj.
+- Pacient nuk përdor cookie për ndjekje apo për reklama dhe asnjë analitikë të kompanive të tjera.
+
 # Të drejtat tuaja
 - Të shihni kartelën tuaj dhe të shkarkoni një kopje në portal.
 - Të shihni kush e ka parë kartelën tuaj (regjistri i qasjeve).
@@ -203,6 +213,11 @@ Veze su šifrovane; osoblje koristi prijavu u dva koraka; pristup prati vašu ne
 
 # Koliko dugo
 Zdravstveni kartoni se čuvaju u rokovima utvrđenim nacionalnim pravilima o zdravstvenoj dokumentaciji. Podaci o nalogu i evidencije čuvaju se onoliko koliko je potrebno radi bezbednosti i odgovornosti.
+
+# Kolačići i skladištenje na vašem uređaju
+- Jedan kolačić vas drži prijavljenim. Neophodan je za rad usluge, ne sadrži ništa o vama ni o vašem zdravlju, čita ga samo server sistema Pacient i prestaje da važi kada se odjavite ili kada sesija istekne.
+- Pregledač na vašem uređaju čuva nekoliko podešavanja: jezik koji ste izabrali i vaše poslednje izbore (na primer module koje ste zakačili), a – kada Pacient instalirate kao aplikaciju – i samu aplikaciju, da bi se brže pokretala. Zdravstveni podaci se ne čuvaju u skladištu vašeg pregledača.
+- Pacient ne koristi kolačiće za praćenje ili oglašavanje niti analitiku drugih kompanija.
 
 # Vaša prava
 - Da vidite svoj karton i preuzmete kopiju u portalu.

@@ -26,6 +26,7 @@ import {
   legalAcceptances,
   legalDocuments,
   operatorRequests,
+  platformNotices,
   platformSettings,
   subscriptionEvents,
   subscriptionPlans,
@@ -385,9 +386,11 @@ function ibanProblem(v: string): string | null {
 
 /**
  * The settings as the administrator's page shows them, with whether the stored IBAN passes the
- * check (one stored before the check was stricter may not): the page warns about it.
+ * check (one stored before the check was stricter may not): the page warns about it. The single
+ * notice of earlier versions (notice_*) is no longer read: notices are on their own page now
+ * (platform_notices, /admin/notices); the columns stay for one release.
  */
-const presentSettings = (s: Settings) => ({
+const presentSettings = ({ noticeText: _t, noticeTone: _o, noticeUntil: _u, ...s }: Settings) => ({
   ...s,
   operatorIbanValid: !s.operatorIban || ibanProblem(s.operatorIban) === null,
 });
@@ -419,13 +422,9 @@ const SettingsInput = z
     vatRateBp: int(0, 5000),
     trialDays: int(0, 365),
     graceDays: int(0, 365),
-    noticeText: nullableText(300),
-    noticeTone: z.enum(['INFO', 'WARNING']).optional(),
-    noticeUntil: z
-      .union([z.string().datetime({ offset: true }), z.null()])
-      .transform((v) => (v ? new Date(v) : null))
-      .optional(),
   })
+  // The notice to users is not a setting any more (POST /admin/notices): a page that still sends
+  // it is refused rather than seeming to publish something nobody will see.
   .strict();
 
 const comparable = (v: unknown) => (v instanceof Date ? v.getTime() : (v ?? null));
@@ -465,8 +464,8 @@ adminPlatformRouter.put('/settings', async (req, res) => {
       throw reauthRequired(401);
     }
     // The page sends every field. An IBAN stored before the check was stricter is sent back
-    // unchanged and must not block another change (say, an urgent notice to all users); a new
-    // IBAN is checked.
+    // unchanged and must not block another change (say, new support hours); a new IBAN is
+    // checked.
     if (changed.includes('operatorIban') && patch.operatorIban) {
       const problem = ibanProblem(patch.operatorIban);
       if (problem) {
@@ -958,6 +957,16 @@ async function targetNames(rows: { resourceType: string | null; resourceId: stri
       .from(operatorRequests)
       .where(inArray(operatorRequests.id, requestIds))) {
       names.set(r.id, r.name);
+    }
+  }
+  // A notice by the start of its Albanian text (the operator's own words, never about a patient).
+  const noticeIds = idsOf('platform_notice');
+  if (noticeIds.length) {
+    for (const n of await db
+      .select({ id: platformNotices.id, text: platformNotices.textSq })
+      .from(platformNotices)
+      .where(inArray(platformNotices.id, noticeIds))) {
+      names.set(n.id, n.text.length > 60 ? `${n.text.slice(0, 59).trimEnd()}…` : n.text);
     }
   }
   const docIds = idsOf('legal_document');

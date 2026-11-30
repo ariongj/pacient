@@ -66,7 +66,7 @@ describe('access', () => {
   });
 });
 
-describe('operator settings and the notice to users', () => {
+describe('operator settings', () => {
   it('validates, saves only what changed and audits the field names', async () => {
     const bad = [
       { supportEmail: 'not-an-email' },
@@ -156,14 +156,14 @@ describe('operator settings and the notice to users', () => {
       operatorIban: 'XK05 1212 0123 4567 8960',
       operatorIbanValid: false,
     });
-    // The settings page sends every field back: an urgent notice is saved all the same.
+    // The settings page sends every field back: new support hours are saved all the same.
     const saved = await putSettings({
       operatorIban: 'xk05 1212 0123 4567  8960',
-      noticeText: 'Maintenance tonight',
+      supportHours: 'Mon–Fri 08:00–16:00',
     });
     expect(saved.status).toBe(200);
     expect(saved.body).toMatchObject({
-      noticeText: 'Maintenance tonight',
+      supportHours: 'Mon–Fri 08:00–16:00',
       operatorIban: 'XK05 1212 0123 4567 8960',
       operatorIbanValid: false,
     });
@@ -173,38 +173,37 @@ describe('operator settings and the notice to users', () => {
     expect(refused.body.error.details).toEqual([
       { path: 'operatorIban', message: 'This IBAN is not valid: check its length and digits' },
     ]);
-    const fixed = await putSettings({ operatorIban: 'XK05 1212 0123 4567 8906', noticeText: null });
+    const fixed = await putSettings({
+      operatorIban: 'XK05 1212 0123 4567 8906',
+      supportHours: null,
+    });
     expect(fixed.status).toBe(200);
-    expect(fixed.body).toMatchObject({ operatorIbanValid: true, noticeText: null });
+    expect(fixed.body).toMatchObject({ operatorIbanValid: true, supportHours: null });
     expect((await putSettings({ operatorIban: null })).body.operatorIbanValid).toBe(true);
     await putSettings({ operatorIban: 'XK05 1212 0123 4567 8906' });
   });
 
-  it('shows the operator and the notice publicly, only while the notice is valid', async () => {
+  it('shows the operator publicly; the old single notice in the settings is not read', async () => {
     const info = () => api().get('/api/v1/platform/info');
     expect((await info()).body).toMatchObject({
       operatorName: 'Operator Test SH.P.K.',
       supportEmail: 'support@example.org',
-      notice: null,
+      notices: expect.any(Array),
     });
-    const until = new Date(Date.now() + 3_600_000).toISOString();
-    await putSettings({
-      noticeText: 'Maintenance on Sunday 22:00–23:00',
-      noticeTone: 'WARNING',
-      noticeUntil: until,
-    });
-    expect((await info()).body.notice).toMatchObject({
-      text: 'Maintenance on Sunday 22:00–23:00',
-      tone: 'WARNING',
-    });
-    await putSettings({ noticeUntil: new Date(Date.now() - 60_000).toISOString() });
-    expect((await info()).body.notice).toBeNull();
-    await putSettings({ noticeUntil: null });
-    expect((await info()).body.notice).not.toBeNull();
-    await putSettings({ noticeText: '' });
-    expect((await info()).body.notice).toBeNull();
-    const [s] = await db.select().from(platformSettings);
-    expect(s!.noticeText).toBeNull();
+    // Notices are published on their own page now (notices.test.ts). One left in the settings
+    // columns from an earlier version is neither shown nor accepted from the settings page.
+    const before = (await info()).body.notices;
+    await db
+      .update(platformSettings)
+      .set({ noticeText: 'Old settings notice', noticeUntil: null })
+      .where(eq(platformSettings.id, 1));
+    try {
+      expect((await info()).body.notices).toEqual(before);
+      expect(JSON.stringify((await info()).body)).not.toContain('Old settings notice');
+      expect((await putSettings({ noticeText: 'Maintenance tonight' })).status).toBe(400);
+    } finally {
+      await db.update(platformSettings).set({ noticeText: null }).where(eq(platformSettings.id, 1));
+    }
   });
 });
 

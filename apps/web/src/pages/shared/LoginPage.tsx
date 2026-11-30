@@ -21,6 +21,10 @@ import {
 } from '../../api/security';
 import { ContactOperator } from '../../components/ContactOperator';
 import { IdleSignOutNotice } from '../../components/AdminIdleSignOut';
+import { PlatformNotice } from '../../components/PlatformNotice';
+import { ServiceUnavailable } from '../../components/ServiceUnavailable';
+import { usePlatformInfo } from '../../api/platform';
+import { isUnreachable } from '../../api/notices';
 
 const DEMO = import.meta.env.DEV
   ? [
@@ -34,6 +38,10 @@ const DEMO = import.meta.env.DEV
     ]
   : [];
 
+/**
+ * The frame of the sign-in and public pages: the brand, the language and the operator's notices
+ * (an incident or planned maintenance concerns those not signed in too).
+ */
 export function AuthCard({ children }: { children: React.ReactNode }) {
   return (
     <div className="auth-page">
@@ -47,6 +55,7 @@ export function AuthCard({ children }: { children: React.ReactNode }) {
             <LanguageSwitcher />
           </span>
         </div>
+        <PlatformNotice />
         {children}
       </main>
     </div>
@@ -68,6 +77,9 @@ export function LoginPage() {
   /** Passkey options for the second step, when the account has a passkey. */
   const [mfaPasskey, setMfaPasskey] = useState<Awaited<ReturnType<typeof passkeyMfaOptions>>>(null);
   const autofillStarted = useRef(false);
+  // The operator details and notices: when even they cannot be fetched, the API is down.
+  const info = usePlatformInfo();
+  const unreachable = isUnreachable(info.error) || isUnreachable(error);
 
   // Conditional UI: the browser offers saved passkeys in the email field's autofill.
   useEffect(() => {
@@ -262,6 +274,15 @@ export function LoginPage() {
         )}
       </p>
       <IdleSignOutNotice />
+      {unreachable && (
+        <ServiceUnavailable
+          retrying={info.isFetching}
+          onRetry={() => {
+            setError(null);
+            void info.refetch();
+          }}
+        />
+      )}
       <form onSubmit={onPassword}>
         <TextField
           label={t('Email')}
@@ -281,7 +302,8 @@ export function LoginPage() {
           value={password}
           onChange={(e) => setPassword(e.target.value)}
         />
-        <ErrorAlert error={error} />
+        {/* An API that cannot be reached is explained above, with the operator's status. */}
+        {!isUnreachable(error) && <ErrorAlert error={error} />}
         <Button type="submit" loading={busy} className="btn-block">
           {t('Sign in')}
         </Button>

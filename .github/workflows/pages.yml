@@ -1,10 +1,22 @@
 name: Pacient frontend
 on:
   workflow_dispatch:
+    inputs:
+      status_message:
+        description: 'Shown at sign-in while the API cannot be reached (plain text, one line; empty: deploy/status.json)'
+        required: false
+        default: ''
+        type: string
   push:
     branches: ['claude/practical-rubin-idyxdo']
     paths:
-      ['apps/web/**', 'package*.json', 'deploy/prepare-pages.mjs', '.github/workflows/pages.yml']
+      [
+        'apps/web/**',
+        'package*.json',
+        'deploy/prepare-pages.mjs',
+        'deploy/status.json',
+        '.github/workflows/pages.yml',
+      ]
 permissions:
   contents: read
 concurrency:
@@ -32,10 +44,12 @@ jobs:
         env:
           VITE_API_BASE_URL: ${{ vars.PACIENTI_API_BASE_URL }}
           WEB_BASE_PATH: /
-      - name: Verify public artifact
+      - name: Verify public artifact and write status.json
         run: node deploy/prepare-pages.mjs
         env:
           PAGES_CUSTOM_DOMAIN: ${{ vars.PACIENTI_WEB_DOMAIN }}
+          # Passed as data, never pasted into the script: the message is the operator's text.
+          PAGES_STATUS_MESSAGE: ${{ inputs.status_message }}
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v4
         with:

@@ -69,17 +69,6 @@ export function fillPlaceholders(text: string, s: Settings): string {
   return text.replace(PLACEHOLDER_RE, (_, key: Placeholder) => settingValue(s, key) || '—');
 }
 
-/** The notice to all users while it is set and has not expired. */
-export function activeNotice(s: Settings, now = new Date()) {
-  if (!s.noticeText?.trim()) return null;
-  if (s.noticeUntil && s.noticeUntil <= now) return null;
-  return {
-    text: s.noticeText,
-    tone: s.noticeTone === 'WARNING' ? ('WARNING' as const) : ('INFO' as const),
-    until: s.noticeUntil,
-  };
-}
-
 /**
  * The current version of a kind: the version first published most recently. (Publishing a
  * late translation of an older version does not make that version current again.)

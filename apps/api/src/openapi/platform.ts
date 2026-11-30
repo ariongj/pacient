@@ -1,4 +1,4 @@
-import { bool, dateTime, enumOf, int, obj, op, q, str, type ModuleOperation } from './modules.js';
+import { bool, enumOf, int, obj, op, q, str, type ModuleOperation } from './modules.js';
 import { REAUTH_PARAMS, REAUTH_RESPONSES } from './reauth.js';
 
 /** OpenAPI entries: operator settings, the administrator's overview, terms of use and privacy notice. */
@@ -54,17 +54,15 @@ const settingsBody = obj({
   vatRateBp: int({ minimum: 0, maximum: 5000, description: 'Basis points: 1800 = 18 %' }),
   trialDays: int({ minimum: 0, maximum: 365 }),
   graceDays: int({ minimum: 0, maximum: 365 }),
-  noticeText: str({ maxLength: 300, nullable: true }),
-  noticeTone: enumOf('INFO', 'WARNING'),
-  noticeUntil: { ...dateTime, nullable: true },
 });
 
 export const PLATFORM_OPERATIONS: ModuleOperation[] = [
-  op('get', '/platform/info', T, 'Who runs the service, how to reach them, the notice to users', {
+  op('get', '/platform/info', T, 'Who runs the service, how to reach them, the notices to users', {
     auth: 'none',
     access: 'Public',
     description:
-      'Operator name and address, support and privacy contacts with the support hours, and the notice to all users while it is valid.',
+      'Operator name and address, support and privacy contacts with the support hours, and `notices`: those showing now (an incident first, then maintenance under way, then information) and maintenance windows starting in the next 7 days (`upcoming: true`), each with its text in the language asked for (?locale=, else Accept-Language, else Albanian) or in Albanian when it was not written in that language (`locale` says which). `notice` is the first notice showing now in the shape of earlier versions (text, tone, until), kept for one release for pages loaded before.',
+    params: [q('locale', localeEnum)],
   }),
   op('get', '/legal/status', T, 'Terms and privacy versions the caller still has to accept', {
     access: 'Any signed-in user',
@@ -99,7 +97,7 @@ export const PLATFORM_OPERATIONS: ModuleOperation[] = [
   op('put', '/admin/settings', T, 'Change operator settings', {
     access: `${ADMIN}; a new IBAN, bank, VAT rate or number, or invoice prefix needs the password again`,
     description:
-      'Only the fields sent are changed; the changed field names are audited. Changing the IBAN, bank, VAT rate, VAT number or invoice prefix asks for the password again first (401 REAUTH_REQUIRED; values sent back unchanged ask for nothing). A new IBAN or bank is announced to every other active administrator (important notification and e-mail, in the same transaction). A new IBAN must have its country’s length and valid check digits (02–98); the stored one sent back unchanged is not checked again, so it never blocks other changes. Published legal texts keep the details they were published with.',
+      'Only the fields sent are changed; the changed field names are audited. Notices to users are not settings (POST /admin/notices): an unknown field such as noticeText is refused with 400. Changing the IBAN, bank, VAT rate, VAT number or invoice prefix asks for the password again first (401 REAUTH_REQUIRED; values sent back unchanged ask for nothing). A new IBAN or bank is announced to every other active administrator (important notification and e-mail, in the same transaction). A new IBAN must have its country’s length and valid check digits (02–98); the stored one sent back unchanged is not checked again, so it never blocks other changes. Published legal texts keep the details they were published with.',
     body: settingsBody,
     params: REAUTH_PARAMS,
     responses: { '200': 'Saved', '400': 'Invalid values', ...REAUTH_RESPONSES },

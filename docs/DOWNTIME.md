@@ -23,6 +23,8 @@ Principles:
 | **Downtime kit page**      | `/downtime` – status, pack list and download (director, doctors, nurses, reception), _Generate now_ and _Start/End downtime procedures_ (director), back-entry checklist (director, doctors, nurses).                                                                                                                                                                       |
 | **Downtime banner**        | While the director has declared downtime, every staff member of the facility sees a red banner: _"Downtime procedures in effect – record on paper; back-enter afterwards"_. The system keeps working – this is an instruction, not a lock (useful for partial outages, e.g. lab interface down, slow network).                                                              |
 | **Point-in-time recovery** | The database can be restored to any minute of the last 1–2 weeks (pgBackRest), plus nightly encrypted dumps.                                                                                                                                                                                                                                                                |
+| **Maintenance notice**     | The operator announces planned maintenance in Pacient: a notice at the top of every page and on the sign-in page from up to 7 days before, and – when the operator asks for it – an important notification and e-mail to every director and the Ministry when it is published and again **one hour before it starts**.                                                      |
+| **Service unavailable**    | When the API cannot be reached, the sign-in page still opens and says _"The service is unavailable"_, with the operator's message and its time when one was published (`status.json`, see [OPERATOR.md](OPERATOR.md#when-the-api-cannot-be-reached)).                                                                                                                       |
 
 Not in the pack by design: DNR/resuscitation decisions and free-text clinical notes are not stored
 in a structured form in Pacient and are **not** printed – they stay in the paper file / on the
@@ -49,8 +51,12 @@ ward's resuscitation status board.
       sheet of temporary patient numbers (e.g. `DT-<ward>-001…`).
 - [ ] The ward's downtime folder: this procedure, contact numbers (IT on call, director,
       laboratory, pharmacy, blood bank), the location of the downtime PC and printer.
-- [ ] Planned maintenance: the director announces it 24 h ahead; one hour before, IT generates a
-      fresh pack (_Generate now_) and the director starts downtime procedures at the agreed time.
+- [ ] Planned maintenance: the operator announces it in Pacient at least 24 h ahead (a maintenance
+      notice to every user, by e-mail to the directors). **An announced maintenance window is the
+      moment to follow this procedure**: the director tells the heads of departments; one hour
+      before – when the reminder arrives – IT generates a fresh pack (_Generate now_); the director
+      starts downtime procedures at the announced start, and ends them when the notice says the
+      maintenance is over.
 
 ## During downtime
 

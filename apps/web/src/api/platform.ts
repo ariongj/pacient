@@ -1,7 +1,7 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, ApiError } from './client';
 import type { Role } from './types';
-import { intlLocale } from '../i18n';
+import { getLocale, intlLocale } from '../i18n';
 
 /* ------------------------------------------------------------------ types ------------------- */
 
@@ -18,10 +18,21 @@ export const isAgreement = (k: LegalKind): k is AgreementKind =>
   k === 'SERVICE_AGREEMENT' || k === 'DPA';
 export const LEGAL_LOCALES: LegalLocale[] = ['sq', 'sr', 'en'];
 
+export type NoticeKind = 'INFO' | 'MAINTENANCE' | 'INCIDENT';
+export type NoticeTone = 'INFO' | 'WARNING';
+
+/** A notice to every user as /platform/info returns it: in the reader's language. */
 export interface PlatformNotice {
+  id: string;
+  kind: NoticeKind;
+  tone: NoticeTone;
   text: string;
-  tone: 'INFO' | 'WARNING';
-  until: string | null;
+  /** The language of `text`: Albanian when the reader's was not written. */
+  locale: LegalLocale;
+  startsAt: string;
+  endsAt: string | null;
+  /** A maintenance window that has not started yet (shown up to 7 days ahead). */
+  upcoming: boolean;
 }
 
 export interface PlatformInfo {
@@ -32,7 +43,8 @@ export interface PlatformInfo {
   /** When support answers, in the operator's words. */
   supportHours: string | null;
   privacyEmail: string | null;
-  notice: PlatformNotice | null;
+  /** Showing now (incident first) and maintenance of the next 7 days. */
+  notices: PlatformNotice[];
 }
 
 /** A published text as readers see it (operator details filled in). */
@@ -72,9 +84,6 @@ export interface PlatformSettings {
   vatRateBp: number;
   trialDays: number;
   graceDays: number;
-  noticeText: string | null;
-  noticeTone: 'INFO' | 'WARNING';
-  noticeUntil: string | null;
   updatedAt: string;
   /** False when the stored IBAN does not pass the check (stored before it was stricter). */
   operatorIbanValid: boolean;
@@ -227,17 +236,21 @@ export const PLATFORM_KEY = ['platform'] as const;
 export const LEGAL_STATUS_KEY = ['legal', 'status'] as const;
 
 /**
- * Operator details and the notice to all users (public). Workstations stay signed in for a whole
- * shift: the notice is asked for again every few minutes and when the window gets focus, so a
- * maintenance notice set during the day reaches them.
+ * Operator details and the notices to all users (public), in the app's language – which can
+ * differ from the browser's, so it is asked for by name. Workstations stay signed in for a whole
+ * shift: the notices are asked for again every few minutes and when the window gets focus, so a
+ * notice published during the day reaches them.
  */
 export function usePlatformInfo() {
+  const locale = getLocale();
   return useQuery({
-    queryKey: [...PLATFORM_KEY, 'info'],
-    queryFn: () => api<PlatformInfo>('/platform/info'),
+    queryKey: [...PLATFORM_KEY, 'info', locale],
+    queryFn: () => api<PlatformInfo>('/platform/info', { query: { locale } }),
     staleTime: 60_000,
     refetchInterval: 5 * 60_000,
     refetchOnWindowFocus: true,
+    // The operator details stay on screen while another language's notices arrive.
+    placeholderData: keepPreviousData,
     retry: false,
   });
 }

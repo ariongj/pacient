@@ -51,7 +51,7 @@ const LINKS: { to: string; label: () => string; hint: () => string }[] = [
   {
     to: '/admin/settings',
     label: () => t('Operator settings'),
-    hint: () => t('Company details, billing rules and the notice to all users.'),
+    hint: () => t('Company details, contacts and billing rules.'),
   },
   {
     to: '/admin/notices',

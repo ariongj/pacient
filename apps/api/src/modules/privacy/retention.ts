@@ -4,14 +4,16 @@ import { db } from '../../db/client.js';
 import { retentionPolicies } from '../../db/schema.js';
 import type { AuthContext } from '../../lib/http.js';
 import { logger } from '../../lib/logger.js';
-import { audit, AuditAction } from '../audit/audit.service.js';
+import { audit, AuditAction, type AuditActionValue } from '../audit/audit.service.js';
 import { recordRun, registerWorker } from '../../lib/worker-runs.js';
 
 /**
  * Retention of OPERATIONAL data (Law No. 06/L-082 on Protection of Personal Data, art. 4 –
  * storage limitation). Clinical records are NOT handled here: they are kept for the period the
  * health-records legislation requires and are never purged by this job. The audit trail is
- * append-only and is never purged either (archive it instead – see docs/PRIVACY.md).
+ * append-only and is never purged either (archive it instead – see docs/PRIVACY.md). Neither are
+ * billing records (billing details, invoices, credit notes, payments, subscription history): they
+ * are kept for the statutory accounting period.
  *
  * Every category below is a fixed, reviewed SQL statement; the Ministry can change how many days
  * are kept and switch a category off, never what it deletes. Rows linked to a patient under an
@@ -29,8 +31,23 @@ export interface RetentionCategory {
   /** WHERE clause selecting expired rows, for a given cut-off. */
   where: (cutoff: Date) => SQL;
   table: string;
+  /**
+   * Further tables with the same columns that the same statement applies to (counted together):
+   * the legal acceptances of users and the agreements of facilities are one category.
+   */
+  alsoTables?: string[];
   /** SET clause for ANONYMISE. */
   set?: SQL;
+  /**
+   * Run first, in the same transaction, for the rows the statement is about to change: the
+   * messages of the requests to the operator whose subject is then blanked.
+   */
+  before?: (cutoff: Date) => SQL;
+  /**
+   * Audited on its own as well when a run changes something (counts per table only, in the same
+   * transaction): the operator's own records, listed in the administrative audit.
+   */
+  auditAction?: AuditActionValue;
 }
 
 /** Patient-user link: rows of users whose patient record is under an active legal hold. */
@@ -139,6 +156,39 @@ export const RETENTION_CATEGORIES: RetentionCategory[] = [
     where: (c) => sql`raw_sealed IS NOT NULL AND status <> 'NEEDS_REVIEW' AND received_at < ${c}
       AND (patient_id IS NULL OR NOT ${patientOnHold(sql`integration_messages.patient_id`)})`,
   },
+  // The operator's own records (round 3). Neither is about patients.
+  {
+    category: 'ACCEPTANCE_NETWORK',
+    description:
+      'IP address and browser recorded with acceptances of the terms, the privacy notice and the facility agreements (the acceptance itself remains as proof)',
+    action: 'ANONYMISE',
+    defaultDays: 365,
+    legalBasis:
+      'Data minimisation (Law No. 06/L-082, art. 4): who accepted which version and when is the proof; the network data that came with it is needed only for a while.',
+    table: 'legal_acceptances',
+    alsoTables: ['organization_acceptances'],
+    // The only change the acceptances' database guard allows: both set to NULL, nothing else.
+    set: sql`ip = NULL, user_agent = NULL`,
+    where: (c) => sql`accepted_at < ${c} AND (ip IS NOT NULL OR user_agent IS NOT NULL)`,
+    auditAction: AuditAction.PRIVACY_ACCEPTANCE_NETWORK_MINIMISED,
+  },
+  {
+    category: 'OPERATOR_REQUESTS',
+    description:
+      'Subject and messages of requests to the operator resolved long ago (the reference, category and dates remain)',
+    action: 'ANONYMISE',
+    defaultDays: 1095,
+    legalBasis:
+      'Storage limitation (Law No. 06/L-082, art. 4): a request is kept for three years after it was resolved, for questions and disputes about the service; its text is then removed.',
+    table: 'operator_requests',
+    // The database lets messages go only while their request is resolved, and a blank subject
+    // only on a resolved request: such a request cannot be opened again (write a new one).
+    before: (c) => sql`DELETE FROM operator_request_messages m USING operator_requests r
+      WHERE m.request_id = r.id AND r.status = 'RESOLVED' AND r.resolved_at < ${c}`,
+    set: sql`subject = ''`,
+    where: (c) => sql`status = 'RESOLVED' AND resolved_at < ${c} AND (subject <> ''
+      OR EXISTS (SELECT 1 FROM operator_request_messages m WHERE m.request_id = operator_requests.id))`,
+  },
 ];
 
 export const categoryByName = (name: string) =>
@@ -181,23 +231,47 @@ export async function runRetentionOnce(
     const cat = categoryByName(p.category);
     if (!cat || !p.isActive) continue;
     const cutoff = new Date(now.getTime() - p.retainDays * 86_400_000);
-    const table = sql.identifier(cat.table);
-    let count: number;
+    const tables = [cat.table, ...(cat.alsoTables ?? [])];
+    let count = 0;
     if (opts.dryRun) {
-      const r = await db.execute<{ n: number }>(
-        sql`SELECT count(*)::int AS n FROM ${table} WHERE ${cat.where(cutoff)}`,
-      );
-      count = r.rows[0]?.n ?? 0;
+      for (const name of tables) {
+        const r = await db.execute<{ n: number }>(
+          sql`SELECT count(*)::int AS n FROM ${sql.identifier(name)} WHERE ${cat.where(cutoff)}`,
+        );
+        count += r.rows[0]?.n ?? 0;
+      }
     } else {
-      const r =
-        cat.action === 'ANONYMISE' && cat.set
-          ? await db.execute(sql`UPDATE ${table} SET ${cat.set} WHERE ${cat.where(cutoff)}`)
-          : await db.execute(sql`DELETE FROM ${table} WHERE ${cat.where(cutoff)}`);
-      count = r.rowCount ?? 0;
-      await db
-        .update(retentionPolicies)
-        .set({ lastRunAt: now, lastRunCount: count })
-        .where(eq(retentionPolicies.id, p.id));
+      // One transaction per category: the statements of a category (and its own audit entry)
+      // happen together or not at all.
+      count = await db.transaction(async (tx) => {
+        if (cat.before) await tx.execute(cat.before(cutoff));
+        const counts: Record<string, number> = {};
+        for (const name of tables) {
+          const table = sql.identifier(name);
+          const r =
+            cat.action === 'ANONYMISE' && cat.set
+              ? await tx.execute(sql`UPDATE ${table} SET ${cat.set} WHERE ${cat.where(cutoff)}`)
+              : await tx.execute(sql`DELETE FROM ${table} WHERE ${cat.where(cutoff)}`);
+          counts[name] = r.rowCount ?? 0;
+        }
+        const total = Object.values(counts).reduce((a, n) => a + n, 0);
+        await tx
+          .update(retentionPolicies)
+          .set({ lastRunAt: now, lastRunCount: total })
+          .where(eq(retentionPolicies.id, p.id));
+        if (cat.auditAction && total > 0) {
+          await audit(
+            {
+              action: cat.auditAction,
+              actor: opts.actor ?? null,
+              resourceType: 'retention',
+              metadata: { counts, retainDays: p.retainDays },
+            },
+            tx,
+          );
+        }
+        return total;
+      });
     }
     out.push({ category: p.category, action: cat.action, retainDays: p.retainDays, count });
   }

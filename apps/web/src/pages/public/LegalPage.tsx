@@ -9,6 +9,7 @@ import {
   type LegalKind,
 } from '../../api/platform';
 import { useAuth } from '../../auth/AuthContext';
+import { PlatformNotice } from '../../components/PlatformNotice';
 import { ErrorAlert, Loading } from '../../components/ui';
 import { formatDate } from '../../format';
 import { t, useLocale } from '../../i18n';
@@ -56,6 +57,7 @@ export function LegalPage() {
             <LanguageSwitcher />
           </span>
         </div>
+        <PlatformNotice />
         <h1>{title}</h1>
         {doc.isPending && <Loading />}
         {notPublished && (

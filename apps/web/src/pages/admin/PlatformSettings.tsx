@@ -12,24 +12,15 @@ import {
   formValues,
   PageHeader,
   QueryView,
-  SelectField,
   TextAreaField,
   TextField,
 } from '../../components/ui';
 import { formatDateTime } from '../../format';
 import { t } from '../../i18n';
 
-/** "2026-11-15T10:30:00Z" → the value of a datetime-local field in the reader's time zone. */
-function toLocalInput(iso: string | null) {
-  if (!iso) return '';
-  const d = new Date(iso);
-  const pad = (n: number) => String(n).padStart(2, '0');
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
-}
-
 /**
- * Who runs the service (shown on invoices, the terms and the privacy notice), the billing rules
- * the subscriptions follow, and a notice shown to every signed-in user.
+ * Who runs the service (shown on invoices, the terms and the privacy notice) and the billing rules
+ * the subscriptions follow. Notices to users have their own page (Platform › Notices).
  */
 export function PlatformSettings() {
   const settings = useAdminSettings();
@@ -41,7 +32,7 @@ export function PlatformSettings() {
     <>
       <PageHeader
         title={t('Operator settings')}
-        subtitle={t('Who runs the service, billing rules and a notice to all users.')}
+        subtitle={t('Who runs the service and the billing rules.')}
       />
       <QueryView query={settings}>
         {(s) => (
@@ -94,9 +85,6 @@ function SettingsForm({
         vatRateBp: v.vatPercent === '' ? undefined : Math.round(Number(v.vatPercent) * 100),
         trialDays: int('trialDays'),
         graceDays: int('graceDays'),
-        noticeText: orNull('noticeText'),
-        noticeTone: v.noticeTone === 'WARNING' ? 'WARNING' : 'INFO',
-        noticeUntil: v.noticeUntil ? new Date(v.noticeUntil).toISOString() : null,
       },
       { onSuccess: () => onSaved(true) },
     );
@@ -250,39 +238,6 @@ function SettingsForm({
             hint={t(
               'Days an invoice may stay unpaid after its due date. Suspension never blocks access to patient records.',
             )}
-          />
-        </div>
-      </Card>
-
-      <Card title={t('Notice to all users')}>
-        <p className="muted">
-          {t(
-            'Shown at the top of every page for everyone who is signed in, e.g. planned maintenance. Leave the text empty to remove it.',
-          )}
-        </p>
-        <TextAreaField
-          label={t('Notice')}
-          name="noticeText"
-          maxLength={300}
-          rows={2}
-          defaultValue={s.noticeText ?? ''}
-        />
-        <div className="form-grid">
-          <SelectField
-            label={t('Kind of notice')}
-            name="noticeTone"
-            defaultValue={s.noticeTone}
-            options={[
-              { value: 'INFO', label: t('Information') },
-              { value: 'WARNING', label: t('Warning') },
-            ]}
-          />
-          <TextField
-            label={t('Show until')}
-            name="noticeUntil"
-            type="datetime-local"
-            defaultValue={toLocalInput(s.noticeUntil)}
-            hint={t('Leave empty to show it until you remove it.')}
           />
         </div>
       </Card>

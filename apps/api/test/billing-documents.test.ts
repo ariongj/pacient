@@ -308,14 +308,14 @@ describe('billing readiness', () => {
     expect((await put({ operatorVatNumber: null })).status).toBe(400);
     expect((await put({ vatRateBp: 0, operatorVatNumber: null })).status).toBe(200);
 
-    // Settings stored before the check never hold up another change (an urgent notice); the
+    // Settings stored before the check never hold up another change (new support hours); the
     // overview says that billing is not ready instead.
     await setSettings({ vatRateBp: 1800, operatorVatNumber: null });
-    expect((await put({ vatRateBp: 1800, noticeText: 'Maintenance tonight' })).status).toBe(200);
+    expect((await put({ vatRateBp: 1800, supportHours: 'Mon–Fri 08:00–16:00' })).status).toBe(200);
     expect((await adminGet('/billing-readiness')).body.missing).toEqual([
       { field: 'operatorVatNumber', label: 'VAT number' },
     ]);
-    await setSettings({ ...READY, noticeText: null });
+    await setSettings({ ...READY, supportHours: null });
   });
 
   it('lets the subscription worker wait, tells the operator, and catch up once complete', async () => {

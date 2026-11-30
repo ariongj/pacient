@@ -14,7 +14,7 @@ and the Ministry). Patients use **Privacy & consent → Your data rights** in th
 | ----------------------- | ------------------------------------------------------------------------------ |
 | Controller              | Ministry of Health, for the national system; each public facility for its care |
 | Processor               | The operator hosting Pacient, under a written processing agreement             |
-| Sub-processors          | Email and SMS delivery providers (no health details are ever sent to them)     |
+| Sub-processors          | Hosting, email and SMS providers – see [Sub-processors](#sub-processors)       |
 | Data protection officer | _To be appointed – name, email and phone go here before go-live_               |
 | Supervisory authority   | Information and Privacy Agency (Agjencia për Informim dhe Privatësi, IPA)      |
 
@@ -39,13 +39,27 @@ diagnosis, care and treatment by professionals bound by confidentiality, and for
 | Consent decisions                             | Patients, guardians | Respect choices on sharing and research | Consent; legal obligation     | Care team                                    | As long as the health record                                  |
 | Audit trail of access                         | Patients, staff     | Accountability, security                | Legal obligation              | Patient (own access log), director, Ministry | Never deleted                                                 |
 | Staff accounts, licence numbers               | Staff               | Access control                          | Legal obligation; contract    | Directors, Ministry                          | Duration of employment plus audit needs                       |
-| Agreement acceptances (signer, IP, browser)   | Directors           | Proof of the facility's agreements      | Contract; legal obligation    | Operator administrators, facility directors  | Never deleted (append-only); not in the retention job         |
-| Requests to the operator (subject, messages)  | Directors, IT staff | Support for facilities, never patients  | Contract; legitimate interest | Operator administrators, the facility        | Kept with the customer record; not in the retention job       |
+| Acceptances of terms, privacy and agreements  | Users, directors    | Proof of what was accepted              | Contract; legal obligation    | Operator administrators, facility directors  | Never deleted; IP and browser removed after 365 days          |
+| Requests to the operator (subject, messages)  | Directors, IT staff | Support for facilities, never patients  | Contract; legitimate interest | Operator administrators, the facility        | 3 years after resolution, then subject and messages removed   |
 | Notifications, email and SMS delivery logs    | Patients, staff     | Telling people something is ready       | Service; legitimate interest  | Email/SMS providers (no health details)      | Retention policies (default 90–365 days)                      |
 | Sign-in sessions, devices, verification codes | Patients, staff     | Security of processing                  | Security; legitimate interest | –                                            | Retention policies (default 1–730 days)                       |
 | Raw laboratory messages (HL7)                 | Patients            | Filing results from laboratories        | Care                          | Laboratory interface                         | Anonymised after 730 days (the filed results stay)            |
 | Billing details, invoices, their e-mailing    | Facilities' staff   | Invoicing the facilities that subscribe | Contract; legal obligation    | Operator; the facility's billing contacts    | Statutory accounting period; never removed automatically      |
+| Subscription history and change requests      | Directors           | Running facilities' subscriptions       | Contract; legal obligation    | Operator administrators, facility directors  | As billing records; never removed automatically               |
+| Administrative audit                          | Administrators      | Accountability of the operator          | Legal obligation              | Operator administrators                      | Never deleted (part of the audit trail)                       |
+| Background job runs (counts, masked errors)   | –                   | Running the service                     | Legitimate interest           | Operator administrators                      | 30 days                                                       |
+| Notices to users (texts, who published)       | Administrators      | Telling users of maintenance, incidents | Legitimate interest           | Everyone; administrators (who)               | Kept as the record of what users were told                    |
 | Statistics and reports                        | –                   | Planning, public health                 | Public interest               | Ministry                                     | Aggregated, no personal data                                  |
+
+The operator's own records – billing, subscriptions, acceptances, requests, the administrative
+audit – concern facilities and their staff, never patients. Billing data (facilities' billing
+details, invoices, credit notes, payments and their e-mailing, and the subscription history behind
+them) is kept for the **statutory accounting period**, which the operator confirms with its
+accountant; the retention job never deletes it. Acceptances of the terms, the privacy notice and
+the agreements are the proof and are never deleted; the IP address and browser recorded with them
+are removed after a year (`ACCEPTANCE_NETWORK`). Requests to the operator are kept three years
+after they were resolved; then their subject and messages are removed (`OPERATOR_REQUESTS`). The
+administrative audit is part of the audit trail and is kept like it.
 
 **International transfers:** none. All data is hosted in Kosovo; providers that would transfer
 data outside the country must not be configured without a new assessment.
@@ -86,6 +100,8 @@ them.
 | `KNOWN_DEVICES`            | 730 days | Delete devices not used since            |
 | `VIDEO_SESSIONS`           | 365 days | Delete technical records of ended visits |
 | `INTEGRATION_RAW_MESSAGES` | 730 days | Anonymise (drop the raw message body)    |
+| `ACCEPTANCE_NETWORK`       | 365 days | Anonymise (remove IP and browser)        |
+| `OPERATOR_REQUESTS`        | 3 years  | Anonymise (remove subject, messages)     |
 
 `EMAIL_OUTBOX` keeps every message that carried an invoice or credit note (`billing_deliveries`
 refers to it): who it was sent to and when is part of the billing records, kept for the statutory
@@ -94,9 +110,33 @@ issued document when it is sent and never stored – and billing data (facilitie
 legal name, business numbers, billing address and e-mails, a contact name; invoices, credit notes,
 payments and deliveries) is business data about the customer, never about patients.
 
+`ACCEPTANCE_NETWORK` sets to empty the IP address and browser recorded with users' acceptances of
+the terms of use and privacy notice and with facilities' acceptances of the agreements, a year
+after they were given; who accepted which version, in which language and when stays. It is the only
+change the database allows on an acceptance. A run that removes something is also audited on its
+own, with counts only (`privacy.acceptance_network_minimised`; in the operator's administrative
+audit when the nightly job did it). `OPERATOR_REQUESTS` (default 1095 days) removes the subject and
+the messages of requests to the operator resolved more than three years ago; the reference,
+category, facility and dates stay, and such a request cannot be opened again. The job never
+touches billing records, the subscription history, the audit trail (with the administrative audit)
+or the notices to users. Background job runs are removed after 30 days by the job runner itself.
+
 The Ministry can change the period, pause a category and must record the legal basis; each
 change is audited (`privacy.retention_changed`). Directors and the Ministry can preview what the
 next run would remove; every real run is audited (`privacy.retention_run`) with the counts.
+
+## Sub-processors
+
+To be filled in by the operator before go-live and kept current; the controller is told of a
+change before it takes effect (data processing agreement). No health details are ever sent to the
+email or SMS provider: messages say that something is ready and link to the app.
+
+| Service                    | Provider                  | Location          | Data it handles                                                          | Agreement         |
+| -------------------------- | ------------------------- | ----------------- | ------------------------------------------------------------------------ | ----------------- |
+| Hosting (servers, backups) | _to be filled in_         | _to be filled in_ | Everything stored in Pacient; backups encrypted                          | _to be filled in_ |
+| Email delivery (SMTP)      | _to be filled in_         | _to be filled in_ | E-mail addresses and names, message titles, invoices to billing contacts | _to be filled in_ |
+| SMS delivery               | _to be filled in_         | _to be filled in_ | Verified mobile numbers, generic message texts                           | _to be filled in_ |
+| Web app hosting            | GitHub Pages (to confirm) | _to be filled in_ | The compiled web app only, no records; visitors' IP addresses in logs    | _to be filled in_ |
 
 ## Data subject rights
 

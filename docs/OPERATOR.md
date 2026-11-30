@@ -34,7 +34,8 @@ Demo sign-in (synthetic data only): `admin@pacient.local`.
 | **Customers and subscriptions › Plans**                 | What facilities can subscribe to, and at what price                            |
 | **Customers and subscriptions › Requests**              | What facilities ask the operator: answer, set the status                       |
 | **Users**                                               | Every account of the service                                                   |
-| **Platform › Operator settings**                        | Company details, payment terms, VAT, trial and grace periods, notice to users  |
+| **Platform › Operator settings**                        | Company details, payment terms, VAT, trial and grace periods                   |
+| **Platform › Notices**                                  | Information, maintenance windows and incidents shown to every user             |
 | **Platform › Terms and privacy**                        | Legal texts and agreements: versions, publishing, who accepted                 |
 | **Platform › System health**                            | Database, e-mail and SMS queues, background workers                            |
 | **Platform › Administrative actions**                   | Everything administrators did, by category                                     |
@@ -418,18 +419,78 @@ expected it, correct the details before the next invoice goes out and change the
 administrators. A new IBAN is checked before it is saved
 (its country's length – 20 characters for Kosovo – and its check digits, which are always 02–98),
 because every invoice issued afterwards keeps it. An IBAN saved before the check was this strict
-is not checked again when you save other settings (an urgent notice is never held up by it), but
-the page warns until you correct it. Payment terms (days until an invoice is due), VAT rate (0 when
+is not checked again when you save other settings (they are never held up by it), but the page
+warns until you correct it. Payment terms (days until an invoice is due), VAT rate (0 when
 not VAT-registered), trial length and grace period apply to invoices and subscriptions from then
 on; issued invoices and published legal texts do not change.
 
-**Notice to users** shows one line to everyone who is signed in, for example planned maintenance,
-until the time you set. Open sessions pick up a new or changed notice within a few minutes (or
-when the window gets focus), the line disappears at its end time, and it is never printed.
+The single **notice to users** of earlier versions is no longer here: notices have their own page
+(below). One that was showing when this version was installed was copied there.
 
 ## Notices and maintenance
 
-To be written.
+**Platform › Notices** publishes what every user should know: **information** (a new feature, a
+changed procedure), **planned maintenance**, or an **incident** (the service, or a part of it such
+as a laboratory interface, is disrupted). A notice has a start (now, unless you set a later time),
+an end (or none: it shows until you withdraw it), a look (information or warning; maintenance and
+incidents are warnings unless you choose otherwise) and its text, at most 300 characters, in
+Albanian – required – and, if you write them, Serbian and English. Readers whose language has no
+text of its own see the Albanian one.
+
+Notices show at the top of every page for everyone who is signed in, and on the sign-in, help and
+legal pages for those who are not: an incident first, then maintenance under way, then
+information, then maintenance planned for the next 7 days (_Planned maintenance from … to …_).
+Open sessions pick up a new notice within a few minutes (or when the window gets focus); each
+appears at its start and disappears at its end without a reload, and notices are never printed.
+A notice never stops anyone from signing in or working.
+
+**Also tell the directors and the Ministry by e-mail** sends an important notification – in the
+app, by e-mail, and by SMS to those who asked for important ones – to every active director and
+Ministry account, in each person's language, with the notice's text in that language. The
+e-mail's title carries the text (shortened when it is long); the whole text is in the app. For a
+maintenance window they get a **reminder an hour before it starts**, once. A window published less
+than an hour before its start gets no separate reminder (the announcement is it), and a withdrawn
+one gets none. The reminders are a background job (**Maintenance reminders**, every minute).
+
+A published notice is never edited: what users were told stays on record. To correct one,
+**withdraw** it – it disappears at once – and publish a new one. The page lists what is showing
+now, what starts later and the past notices (ended or withdrawn, and by whom). Publishing and
+withdrawing are in the administrative audit (platform). No password is asked again, so an incident
+notice is never held up.
+
+### Announcing maintenance
+
+An announced maintenance window is the moment for facilities to follow their downtime procedures
+([DOWNTIME.md](DOWNTIME.md)). Publish it **at least a day ahead**, as **planned maintenance** with
+its start and end and with e-mail on: directors then prepare (staff told, paper at hand) and an
+hour before the start, reminded, have IT generate a fresh downtime pack. The notice ends by itself
+at the end you set; if the work takes longer, publish a new notice (an incident, or maintenance
+with the new end) before the old one ends; if it finished early, withdraw it.
+
+### When the API cannot be reached
+
+The web app is published on its own (GitHub Pages), so it still opens while the API is down: the
+sign-in page then says **The service is unavailable**, with your message and its time when you
+have published one, and that facilities follow their downtime procedures meanwhile. The message
+comes from `deploy/status.json` in the repository, published with the web app as `status.json`:
+
+```json
+{
+  "message": "Pacient is being restored after a server fault; back by 14:00.",
+  "updatedAt": "2026-11-29T12:30:00+01:00"
+}
+```
+
+`message` is plain text on one line (at most 500 characters), one text per language
+(`{"sq": "…", "sr": "…", "en": "…"}`, Albanian where one is missing) or `null`; `updatedAt` is the
+time to show, or `null`. Anything else stops the build. To publish it, commit the file (the web app
+is published again), or run the **Pacient frontend** workflow by hand (Actions › Pacient frontend ›
+Run workflow) with **status_message**: it takes precedence over the file and carries the time of
+the run. The file is public – nothing secret, nothing about a patient – and the app reads it only
+from its own address. Set `message` back to `null` when the service is back: it is shown only
+while the API cannot be reached, but it stays in the public file. Where the web app is served
+together with the API (the VPS image), there is no `status.json` and the sign-in page says only
+that the service is unavailable.
 
 ## Terms of use and privacy notice
 
@@ -480,7 +541,9 @@ A facility accepts each agreement once, through one of its directors, under **Su
 invoices › Agreements with the operator** (also when it has no subscription yet): they read the
 text, type the signer's name and title, and confirm. The acceptance – version, language, signer,
 the director's account, time, IP address and browser – is kept for good (the database refuses to
-change or delete it) and audited with it. A second director, or the same version in another
+change or delete it) and audited with it; only the IP address and browser are removed after a year
+by the retention job (`ACCEPTANCE_NETWORK`, [PRIVACY.md](PRIVACY.md#retention)), as for users'
+acceptances of the terms. A second director, or the same version in another
 language, records nothing new. A new version that asks for acceptance is asked again; one for
 information only is not asked of facilities that accepted an earlier version, but a facility that
 never accepted accepts the current one – the same rule as for the terms of use.
@@ -545,6 +608,11 @@ statuses only – not the text. **Administrative actions** lists the administrat
 status changes; new requests and the facility's messages are in **Requests** only. Whether a
 message is the operator's or the facility's is recorded when it is written: an answer stays the
 operator's (without your name for the facility) even if your role changes later.
+
+Requests are kept **three years after they were resolved**; then the retention job
+(`OPERATOR_REQUESTS`, [PRIVACY.md](PRIVACY.md#retention)) removes their subject and messages. The
+reference, category, facility and dates stay; such a request cannot be opened again – the facility
+writes a new one.
 
 The support e-mail, phone and **support hours** (operator settings) are shown in the footer, on the
 sign-in page, in the directors' subscription notices and on the public help page `/help`, which also

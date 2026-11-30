@@ -592,6 +592,15 @@ export async function buildExport(id: string): Promise<ExportResult | null> {
   if (building.has(id)) return null;
   building.add(id);
   const client = await pool.connect();
+  // This connection holds the export's lock for the whole build. If the database drops it, the
+  // build fails and is recorded like any other failure; without a listener the error would end
+  // the API process.
+  let lost: Error | null = null;
+  const onLost = (err: Error) => {
+    lost = err;
+    logger.error({ err, offboardingId: id }, 'The export lock connection was closed');
+  };
+  client.on('error', onLost);
   let locked = false;
   try {
     const lock = await client.query<{ ok: boolean }>(
@@ -694,12 +703,14 @@ export async function buildExport(id: string): Promise<ExportResult | null> {
       throw err;
     }
   } finally {
-    if (locked) {
+    if (locked && !lost) {
       await client
         .query('SELECT pg_advisory_unlock(hashtext($1))', [lockKey(id)])
         .catch(() => undefined);
     }
-    client.release();
+    client.off('error', onLost);
+    // A connection that failed is destroyed rather than given back to the pool.
+    client.release(lost ?? undefined);
     building.delete(id);
   }
 }

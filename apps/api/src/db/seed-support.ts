@@ -40,7 +40,14 @@ export async function seedSupport(opts: { facilityId: string; demoDoctorId: stri
   const nurse = byEmail('nurse@pacient.local') ?? here.find((s) => s.role === 'NURSE');
   const reception = byEmail('reception@pacient.local') ?? here.find((s) => s.role === 'RECEPTION');
   const pharmacist = here.find((s) => s.role === 'PHARMACIST');
-  const otherDoctor = here.find((s) => s.role === 'DOCTOR' && s.id !== opts.demoDoctorId);
+  // doctor2 is the emergency doctor of `npm run journey`, so the locked colleague is another one:
+  // a walk started within ten minutes of seeding would otherwise find him locked.
+  const otherDoctor =
+    byEmail('doctor4@pacient.local') ??
+    here.find(
+      (s) =>
+        s.role === 'DOCTOR' && s.id !== opts.demoDoctorId && s.email !== 'doctor2@pacient.local',
+    );
   const director = byEmail('director@pacient.local') ?? here.find((s) => s.role === 'DIRECTOR');
   if (!nurse || !reception || !otherDoctor || !director) return;
 

@@ -49,6 +49,7 @@ diagnosis, care and treatment by professionals bound by confidentiality, and for
 | Administrative audit                          | Administrators      | Accountability of the operator          | Legal obligation              | Operator administrators                      | Never deleted (part of the audit trail)                       |
 | Background job runs (counts, masked errors)   | –                   | Running the service                     | Legitimate interest           | Operator administrators                      | 30 days                                                       |
 | Notices to users (texts, who published)       | Administrators      | Telling users of maintenance, incidents | Legitimate interest           | Everyone; administrators (who)               | Kept as the record of what users were told                    |
+| Facility export on leaving (encrypted file)   | Patients            | Records for a facility that leaves      | Care; legal obligation        | The facility's directors (own age key only)  | Deleted 30 days after the download, or on closing             |
 | Statistics and reports                        | –                   | Planning, public health                 | Public interest               | Ministry                                     | Aggregated, no personal data                                  |
 
 The operator's own records – billing, subscriptions, acceptances, requests, the administrative
@@ -60,6 +61,17 @@ the agreements are the proof and are never deleted; the IP address and browser r
 are removed after a year (`ACCEPTANCE_NETWORK`). Requests to the operator are kept three years
 after they were resolved; then their subject and messages are removed (`OPERATOR_REQUESTS`). The
 administrative audit is part of the audit trail and is kept like it.
+
+**Facility export when a customer leaves:** a facility ending the service takes a copy of the
+records of the patients whose primary facility it is (a FHIR `Patient/$everything` bundle each,
+with the metadata of their documents; the documents themselves stay in the national record). The
+file is encrypted on the server to the facility's own age public key, so the operator, which only
+sees its status, size and SHA-256, cannot read it; a director downloads it with a single-use link
+valid 72 hours. Each download is recorded once for the facility and as an export in each
+patient's access log. The file and the list of its patients (ids only) are deleted 30 days after
+the first download or when the offboarding is closed. Nothing is removed from the national record:
+the patients keep their records and portal accounts (`apps/api/src/modules/offboarding/`,
+docs/OPERATOR.md, Ending a customer).
 
 **International transfers:** none. All data is hosted in Kosovo; providers that would transfer
 data outside the country must not be configured without a new assessment.

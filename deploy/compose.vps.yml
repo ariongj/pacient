@@ -53,6 +53,9 @@ services:
       # deploy/backup.sh reports each backup with this token; the API then alerts the operator
       # when none arrived for 26 hours (docs/GO-LIVE.md, Backups). Empty: backups not watched.
       OPS_HEARTBEAT_TOKEN: ${OPS_HEARTBEAT_TOKEN:-}
+      # Encrypted exports of facilities that leave the service (docs/OPERATOR.md, Ending a
+      # customer): the named volume pacienti-exports on the api service, mode 0700. Not backed up.
+      OFFBOARDING_EXPORT_DIR: /var/lib/pacient/exports
     networks: [database]
     mem_limit: 512m
     cpus: 1
@@ -71,6 +74,10 @@ services:
     cpus: 1.5
     read_only: true
     tmpfs: ['/tmp:size=64m,noexec,nosuid']
+    volumes:
+      # OFFBOARDING_EXPORT_DIR: each file is encrypted to the facility's own age key and deleted
+      # 30 days after its download or when the offboarding is closed.
+      - pacienti-exports:/var/lib/pacient/exports
     cap_drop: [ALL]
     security_opt: ['no-new-privileges:true']
     restart: unless-stopped
@@ -83,3 +90,4 @@ networks:
   outbound: {}
 volumes:
   pacienti-db: {}
+  pacienti-exports: {}

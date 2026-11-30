@@ -761,4 +761,67 @@ the first invoice.
 
 ## Ending a customer
 
-To be written.
+A facility that stops using Pacient leaves the **service**, not the national record. Ending a
+customer closes the facility's staff accounts and its contract; its patients' records, documents
+and portal accounts stay in the national record, for the patients and for every facility that
+treats them. Nothing clinical is deleted, and nothing is restricted for the facility – sign-in,
+accounts, clinical work – until you close it (hazards H74 and H77 in
+[CLINICAL-SAFETY.md](CLINICAL-SAFETY.md)).
+
+1. **A director asks.** Under **Subscription and invoices › End the service** a director gives the
+   reason and, if the facility wishes, an end date (not in the past). One request per facility is
+   open at a time. Every administrator gets an important notification; the **Overview** lists the
+   facilities leaving the service (to schedule, scheduled, ready to close) and the facility's page
+   shows the request. Until you schedule it, the director can withdraw it.
+2. **You schedule it** on the facility's page: **Schedule the end** with the end date agreed in
+   the contract – the last day of the service – and a note the directors see (no patient
+   information: a 10-digit number is refused). The subscription is cancelled for that date through
+   its own cancellation, unless it has ended or is cancelled already: at once when the date has
+   passed, at the end of the period when the period's last day is the date, otherwise the
+   background job ends it once the date has passed. A period that starts before the date renews
+   and is invoiced as usual; a credit for unused days is yours to give with a credit note. **Change
+   the agreed end date** moves it while the request is open. The directors are told.
+3. **The facility takes its data.** Once the end is scheduled, a director enters the facility's
+   age public key (`age1…`, made with `age-keygen` on a computer of the facility, which keeps the
+   secret key) and starts the export, confirming the password. A background job (`offboarding`,
+   on **System health**) writes one file under `OFFBOARDING_EXPORT_DIR`: for each patient whose
+   primary facility is the facility, the whole record as a FHIR R4 `Patient/$everything` bundle,
+   followed by the metadata of the patient's documents, one JSON object per line, encrypted to that
+   key. You see its status, size and SHA-256 – never the file, the key or a link – and nobody at
+   the operator can open it. The directors are told when it is ready (or failed: they start it
+   again). A director makes a **single-use download link, valid 72 hours** (password confirmed;
+   only its hash is stored, and a new link replaces the old one) and checks the SHA-256 after
+   downloading. Each download is audited once for the facility and appears in each exported
+   patient's access log as an export of their record. The file is deleted 30 days after the first
+   download, or when you close; its status, size and hash stay.
+4. **A director confirms** "We have our data, close our accounts" (password confirmed). Before
+   that, the directors' page shows the work still open at the facility – patients admitted or in
+   the emergency department, appointments to come, referrals waiting for it, laboratory orders
+   without a result – so they move or finish it; you never see these counts. Closing does not wait
+   for that work.
+5. **You close it** on the facility's page with **Close the facility's accounts** – never
+   automatically, and only once the agreed end date has passed **and** a director has confirmed
+   (the card lists what is still missing); your password is asked again. In one step every staff
+   account of the facility is disabled and signed out everywhere (patients' accounts are not the
+   facility's and stay), its laboratory connections are switched off, the facility is marked
+   inactive, a subscription still running ends on the agreed date, the export is deleted from the
+   server, and every active Ministry account is told.
+
+**The facility stays after all.** Before you schedule it, the director withdraws the request. Once
+it is scheduled the end is agreed in the contract, so only you withdraw it: on the facility's word,
+**Withdraw: the facility stays** on its page, with a note. Nothing changes for the facility, an
+export on the server is deleted, and the directors are told. A subscription already cancelled for
+the end stays so: withdraw its cancellation or reactivate it on the same page.
+
+Every step is audited on the facility in the same transaction as the change. Scheduling,
+withdrawing and closing, the system's export and subscription steps are listed under
+**Administrative actions › Customers and billing**; the directors' steps (asking, starting the export,
+downloading, confirming) stay in the audit trail, and the per-patient entries of a download in
+each patient's access log.
+
+**On the server.** `OFFBOARDING_EXPORT_DIR` (default `/var/lib/pacient/exports`) is created with
+mode 0700 and each file with 0600, owned by the API's user. With `deploy/compose.vps.yml` it is the
+named volume `pacienti-exports` of the `api` service. It holds only encrypted exports and the list
+of the patients in each one (ids only, for the access logs); it is not backed up and needs none:
+an export is made again from the record. Files no offboarding refers to any more (a failed removal,
+a crash) are removed by the job once they are an hour old.

@@ -294,6 +294,18 @@ The policy lives in one place: `apps/api/src/modules/access/policy.ts`.
 - Patient merges are director-only, limited to records registered at the director's facility,
   require a reason, show demographics and counts only (no clinical content), are audited for both
   records and can be undone exactly. Both records having portal accounts blocks the merge.
+- Facility export when a customer leaves (`modules/offboarding/`): the background job encrypts the
+  file to the facility's own age public key as it writes it (the age library; a secret key pasted
+  by mistake is refused and never stored), so the server keeps only ciphertext and the operator
+  cannot read it – administrators see status, size and SHA-256, never the file, the key or a link.
+  The directory (`OFFBOARDING_EXPORT_DIR`) is 0700, each file 0600; next to the export only the
+  ids of its patients are kept, for their access logs. Downloading needs a single-use link made by
+  an active director of the facility, who confirms the password (or signed in within 10 minutes):
+  256 random bits, valid 72 hours, only its SHA-256 stored, left out of the request log; the
+  download answers with `Referrer-Policy: no-referrer`, and the link stops working when the
+  director's account is disabled or the offboarding is closed. A reverse proxy that logs full URLs (nginx's default access log)
+  can hold a link until it is used or expires. The file is deleted 30 days after the first
+  download or at closing.
 - Backups are encrypted to an offline age key before they leave `pg_dump`; the backup script refuses
   to write unencrypted dumps, and restores are verified in a throw-away database.
 - Dependencies are audited in CI (`npm audit --omit=dev --audit-level=high`).

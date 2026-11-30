@@ -12,6 +12,9 @@ RUN npm run build -w @pacient/api && npm prune --omit=dev --workspace @pacient/a
 FROM node:22-bookworm-slim AS runtime
 ENV NODE_ENV=production
 WORKDIR /app
+# The directory of facility exports (OFFBOARDING_EXPORT_DIR), the API user's own with mode 0700: a
+# named volume mounted there (deploy/compose.vps.yml) starts with this owner and mode.
+RUN install -d -o node -g node -m 0700 /var/lib/pacient/exports
 # Run as an unprivileged user.
 USER node
 COPY --chown=node:node --from=build /app/node_modules ./node_modules

@@ -98,7 +98,7 @@ import { legalRouter } from './modules/platform/legal.routes.js';
 import { platformRouter } from './modules/platform/platform.routes.js';
 import { opsRouter } from './modules/platform/operations.routes.js';
 import { operatorRequestsRouter } from './modules/requests/requests.routes.js';
-import { offboardingRouter } from './modules/offboarding/offboarding.routes.js';
+import { offboardingRouter, withoutLinkToken } from './modules/offboarding/offboarding.routes.js';
 import { labWorkRouter } from './modules/lab/work.routes.js';
 import { promsRouter } from './modules/proms/proms.routes.js';
 
@@ -116,12 +116,13 @@ export function createApp(): Express {
     pinoHttp({
       logger,
       genReqId: (req) => (req as express.Request).requestId ?? '',
-      // Log the route, never query strings (they can contain search terms such as names).
+      // Log the route, never query strings (they can contain search terms such as names), nor
+      // the token of a facility export's download link.
       serializers: {
         req: (req: { id: string; method: string; url: string }) => ({
           id: req.id,
           method: req.method,
-          path: req.url.split('?')[0],
+          path: withoutLinkToken(req.url.split('?')[0]!),
         }),
       },
     }),

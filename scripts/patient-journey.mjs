@@ -1147,8 +1147,15 @@ await as(
     await page.waitForURL(/\/doctor\/patients\//);
     await settle(page);
     ems.patientId = page.url().split('/patients/')[1].split(/[?#]/)[0];
-    const tab = await text(panel(page));
-    if (!/Ambulance calls/.test(tab) || !/Aspirin 300 mg/.test(tab))
+    // The ambulance section loads after the rest of the tab: wait for it rather than read once.
+    const shown = (pattern) =>
+      panel(page)
+        .getByText(pattern)
+        .first()
+        .waitFor()
+        .then(() => true)
+        .catch(() => false);
+    if (!(await shown(/Ambulance calls/)) || !(await shown(/Aspirin 300 mg/)))
       throw new Error('the chart does not show the ambulance record');
   },
 );

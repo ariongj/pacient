@@ -9,7 +9,7 @@ export const CHANGEREQUESTS_TAGS = [
   {
     name: 'Change requests',
     description:
-      'Directors ask for a change to their facility’s subscription (plan, seats, billing cycle, cancellation, reactivation); the operator approves or declines it. And how ready a new customer is, from operational counts only. Never restricts sign-in or clinical work.',
+      'Directors ask for a change to their facility’s subscription (plan, seats, billing cycle, cancellation, reactivation); the operator approves or declines it. A request belongs to the contract it was asked for: the system closes a pending one (status CLOSED, a fixed `decisionNote`, no decider; the directors are notified) when the subscription ends, is started again, gets an agreed end of the service, or when the operator makes that change by hand. And how ready a new customer is, from operational counts only. Never restricts sign-in or clinical work.',
   },
 ];
 
@@ -30,12 +30,12 @@ export const CHANGEREQUESTS_OPERATIONS: ModuleOperation[] = [
   op('get', '/subscription/change-requests', T, 'My facility’s change requests', {
     access: DIRECTOR,
     description:
-      'Pending requests first, then the decided ones (the latest 50). A decision by the operator is `byOperator` without the administrator’s name; a withdrawal names the director.',
+      'Pending requests first, then the decided ones (the latest 50). A decision by the operator is `byOperator` without the administrator’s name; a withdrawal names the director; a request the system closed (CLOSED) names no one and says why in `decisionNote`.',
   }),
   op('post', '/subscription/change-requests', T, 'Ask the operator for a change', {
     access: DIRECTOR,
     description:
-      'One form per kind: PLAN with `planId` (an active plan other than the current one), SEATS with `seats` (the total wanted, more than the current limit), CYCLE with `cycle` (other than the one the subscription renews with), CANCEL (at the end of the period; `note` is the reason, required), REACTIVATE (only while suspended or cancelled at the end of the period). The note must not contain patient information. Audited subscription.change_requested with the kind and what was asked, never the note.',
+      'One form per kind: PLAN with `planId` (an active plan other than the current one), SEATS with `seats` (the total wanted, more than the current limit), CYCLE with `cycle` (other than the one the subscription renews with), CANCEL (at the end of the period; `note` is the reason, required), REACTIVATE (only while suspended or cancelled at the end of the period; stored with `payload.action` LIFT_SUSPENSION when suspended, else WITHDRAW_CANCELLATION). Every kind is refused while the facility’s end of the service is agreed (an offboarding scheduled), REACTIVATE also while the facility has asked to end the service. The note must not contain patient information. Audited subscription.change_requested with the kind and what was asked, never the note.',
     body: obj(
       {
         kind: kindEnum,
@@ -59,7 +59,7 @@ export const CHANGEREQUESTS_OPERATIONS: ModuleOperation[] = [
     responses: {
       '200': 'The request, withdrawn',
       '404': 'Not a request of the facility',
-      '409': 'Already decided or withdrawn',
+      '409': 'Already decided, withdrawn or closed',
     },
   }),
   op('get', '/subscription/readiness', T, 'Getting started: my facility’s readiness', {
@@ -69,9 +69,9 @@ export const CHANGEREQUESTS_OPERATIONS: ModuleOperation[] = [
   op('get', '/admin/change-requests', T, 'The queue of change requests', {
     access: ADMIN,
     description:
-      'Pending requests, the oldest first; with `status` (or ALL) the decided ones too, the latest first. `pending` counts the pending requests (of the facility, with `facilityId`).',
+      'Pending requests, the oldest first; with `status` (or ALL) the decided ones too, the latest first. `pending` counts the pending requests (of the facility, with `facilityId`). A PLAN request carries the plan’s `planName` and its catalogue `planSeatLimit` (null: no limit) – what approving gives.',
     params: [
-      q('status', enumOf('PENDING', 'APPROVED', 'DECLINED', 'WITHDRAWN', 'ALL')),
+      q('status', enumOf('PENDING', 'APPROVED', 'DECLINED', 'WITHDRAWN', 'CLOSED', 'ALL')),
       q('facilityId', uuid),
       q('page', int({ minimum: 1 })),
       q('pageSize', int({ minimum: 1, maximum: 100 })),
@@ -80,12 +80,12 @@ export const CHANGEREQUESTS_OPERATIONS: ModuleOperation[] = [
   op('post', '/admin/change-requests/{id}/approve', T, 'Approve a change request', {
     access: ADMIN,
     description:
-      'Applies exactly the requested change with the subscription logic of the administrator’s own forms (history, billing.subscription.changed audit, the directors’ notifications), in the same transaction as the decision and its audit (subscription.change_approved). REACTIVATE reactivates a suspended subscription, or withdraws a cancellation scheduled for the end of the period. The directors are notified (important). The optional note is shown to them.',
+      'Applies exactly the requested change with the subscription logic of the administrator’s own forms (history, billing.subscription.changed audit, the directors’ notifications), in the same transaction as the decision and its audit (subscription.change_approved). PLAN gives the plan’s catalogue price and seat limit (seats bought for the old plan no longer apply). REACTIVATE does what `payload.action` says: LIFT_SUSPENSION reactivates the suspended subscription, WITHDRAW_CANCELLATION withdraws the cancellation scheduled for the end of the period. The directors are notified (important). The optional note goes into the history entry of the change and is shown to them; neither it nor the director’s note is written into the audit.',
     body: obj({ note }),
     responses: {
       '200': 'The request, approved',
       '409':
-        'Already decided, or the change is no longer possible (plan no longer offered, subscription ended or changed meanwhile): the message says why and the request stays pending',
+        'Already decided, withdrawn or closed, or the change is not possible on the subscription as it is now – the plan is no longer offered, the subscription has ended, its end of the service is agreed, the suspension was lifted (LIFT_SUSPENSION) or the subscription was suspended or its cancellation withdrawn (WITHDRAW_CANCELLATION) since the request, or a REACTIVATE request without `payload.action`: the message says why and the request stays pending',
     },
   }),
   op('post', '/admin/change-requests/{id}/decline', T, 'Decline a change request', {
@@ -93,7 +93,7 @@ export const CHANGEREQUESTS_OPERATIONS: ModuleOperation[] = [
     description:
       'With the reason, which the directors read; nothing else changes. Audited subscription.change_declined; the directors are notified (important).',
     body: obj({ note: str({ minLength: 5, maxLength: 1000 }) }, ['note']),
-    responses: { '200': 'The request, declined', '409': 'Already decided or withdrawn' },
+    responses: { '200': 'The request, declined', '409': 'Already decided, withdrawn or closed' },
   }),
   op('get', '/admin/organizations/{facilityId}/readiness', T, 'A facility’s readiness', {
     access: ADMIN,

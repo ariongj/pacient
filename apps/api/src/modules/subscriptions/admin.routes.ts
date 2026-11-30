@@ -21,6 +21,7 @@ import { createInvitedUser } from '../auth/invitations.js';
 import { ensureDefaultChannels } from '../channels/channels.routes.js';
 import { FacilityInput } from '../facilities/facilities.routes.js';
 import { lockInvoiceEmails, withdrawInvoiceEmails } from './billing-documents.js';
+import { closePendingChangeRequests } from './change-requests.js';
 import {
   cancelSubscription,
   changeSubscription,
@@ -378,6 +379,8 @@ async function startSubscription(
         'Invoices of the earlier subscription are still open. Record their payment or void them before starting a new subscription.',
       );
     }
+    // Requests asked of the earlier contract are not the new one's (ending normally closed them).
+    await closePendingChangeRequests(tx, existing.id, 'RESTARTED');
   }
   const trial = input.trial && settings.trialDays > 0;
   const periodEnd = trial

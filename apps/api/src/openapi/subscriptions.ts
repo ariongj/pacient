@@ -178,6 +178,10 @@ export const SUBSCRIPTIONS_OPERATIONS: ModuleOperation[] = [
     'Withdraw a scheduled cancellation',
     {
       access: ADMIN,
+      responses: {
+        '409':
+          'No cancellation is scheduled, or the end of the service is agreed for the facility (an offboarding scheduled): withdraw that first',
+      },
     },
   ),
   op('post', '/admin/subscriptions/{id}/notes', T, 'Internal note in the history', {

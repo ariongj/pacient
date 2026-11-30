@@ -22,6 +22,7 @@ import { authenticate, requireRole } from '../../middleware/auth.js';
 import { requireRecentAuth } from '../../middleware/recent-auth.js';
 import { audit, AuditAction } from '../audit/audit.service.js';
 import { assertNoPatientData } from '../requests/requests.service.js';
+import { closePendingChangeRequests } from '../subscriptions/change-requests.js';
 import { cancelSubscription } from '../subscriptions/changes.js';
 import { endSubscription } from '../subscriptions/subscriptions.service.js';
 import {
@@ -687,6 +688,8 @@ offboardingAdminRouter.post('/offboardings/:id/schedule', async (req, res) => {
         status: o.status === 'REQUESTED' ? 'SCHEDULED' : o.status,
       })
       .where(eq(facilityOffboardings.id, id));
+    // The end is agreed: the directors' waiting change requests no longer apply.
+    if (s) await closePendingChangeRequests(tx, s.id, 'OFFBOARDING');
     if (plan === 'END_NOW') {
       // As of the agreed date, which has passed – as the job and closing end it – not as of the
       // moment it was scheduled.

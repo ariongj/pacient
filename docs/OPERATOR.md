@@ -135,6 +135,10 @@ agreed price; start the paid subscription before the trial ends; suspend and rea
 - **Cancel now** leaves the open invoices – also the one of the current period – open: record
   their payment, or void an invoice the facility does not owe. A new subscription for the facility
   can be started only when none of its invoices is open.
+- **Withdraw the cancellation** is refused while the end of the service is agreed with the
+  facility (an offboarding is scheduled): that cancellation belongs to the agreement. If the
+  facility stays, withdraw the end of the service first (**Withdraw: the facility stays**), then
+  the cancellation.
 
 Every step is in the facility's **History**, which cannot be edited: who, when, from which status
 to which, and the note.
@@ -157,35 +161,55 @@ Directors ask, the operator decides. On **Subscription and invoices** a facility
 compare the plans that are offered (catalogue prices per month and per year, seats, their own plan
 marked; the price agreed with them stays on their plan) and send a request with a note:
 
-| Request                             | Offered when                                           | Approving does                                                                          |
-| ----------------------------------- | ------------------------------------------------------ | --------------------------------------------------------------------------------------- |
-| **Request more seats**              | the subscription has a seat limit                      | sets the total asked for at once; the price stays as agreed                             |
-| **Change plan**                     | another plan is offered                                | changes the plan now, with its catalogue price and seat limit                           |
-| **Switch to yearly/monthly**        | the subscription renews (no cancellation scheduled)    | schedules the new cycle for the renewal at the plan's price (during a trial: at once)   |
-| **Cancel at the end of the period** | it runs and is not suspended                           | schedules the cancellation; the director's note (required) is the reason in the history |
-| **Reactivate**                      | it is suspended, or cancelled at the end of the period | reactivates a suspended subscription, or withdraws the scheduled cancellation           |
+| Request                             | Offered when                                                                                           | Approving does                                                                                               |
+| ----------------------------------- | ------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------ |
+| **Request more seats**              | the subscription has a seat limit                                                                      | sets the total asked for at once; the price stays as agreed                                                  |
+| **Change plan**                     | another plan is offered                                                                                | changes the plan now, with its catalogue price and seat limit; seats bought for the old plan no longer apply |
+| **Switch to yearly/monthly**        | the subscription renews (no cancellation scheduled)                                                    | schedules the new cycle for the renewal at the plan's price (during a trial: at once)                        |
+| **Cancel at the end of the period** | it runs and is not suspended                                                                           | schedules the cancellation; the director's note (required) is the reason in the history                      |
+| **Reactivate**                      | it is suspended or cancelled at the end of the period (not once the facility asked to end the service) | what it meant when asked: lifts the suspension, or (not suspended then) withdraws the scheduled cancellation |
 
 One request of each kind can wait at a time; a director withdraws it to ask again. The staff
 page's message "all seats are used" links straight to **Request more seats**. Notes must not
 contain patient information (a 10-digit number is refused). A request never changes anything by
-itself and never limits sign-in, accounts or clinical work.
+itself and never limits sign-in, accounts or clinical work. While the end of the service is agreed
+with the facility (an offboarding is scheduled – see [Ending a customer](#ending-a-customer)), no
+request can be made: the subscription ends as agreed, and any change goes through you.
 
 Waiting requests are counted on the **Platform overview** (with the oldest ones); approve or
 decline them on the facility's page under **Change requests from directors**:
 
-- **Approve** applies exactly what was asked with the same rules, history entries, audit and
-  notices to directors as your own changes on that page, in one step with the decision. An
-  optional note goes into the history and is shown to the directors. To agree on a price, approve
-  and then change the price as usual.
-- When the change is no longer possible – the plan is no longer offered, the subscription was
-  suspended, changed or has ended since – approving is refused with the reason and the request
-  stays waiting: **Decline** it with that reason.
+- **Approve** applies exactly what was asked with the same rules, history entries and notices to
+  directors as your own changes on that page, audited in one step with the decision. An optional
+  note goes into the history entry of the change and is shown to the directors; neither your note
+  nor the director's is written into the audit (an approved cancellation is audited as "reason
+  given", with the request). For a plan, the dialog shows the staff accounts after the change and
+  warns when more are active than the new plan allows – they all stay active; only new accounts
+  wait until there is room. To agree on a price, approve and then change the price as usual.
+- Approving checks the change against the subscription as it is now. When it is no longer
+  possible – the plan is no longer offered, the subscription has ended or its end of the service
+  is agreed, a request to lift a suspension finds it lifted, a request to withdraw the cancellation
+  finds no cancellation or the subscription suspended since – it is refused with the reason and the
+  request stays waiting: **Decline** it with that reason (or, for a suspension, reactivate first and
+  then approve). A **Reactivate** request that does not say which of the two it asks for (asked
+  before this was recorded) is refused the same way: decline it, and the director asks again.
 - **Decline** needs a reason; the directors read it. Nothing else changes.
 
 Every director of the facility is told of the decision in the app and by e-mail (an important
 notification); the decision is shown as the service operator's, without your name. Decisions are
 listed under **Administrative actions › Customers and billing**; requests and withdrawals are the
 facility's own actions and are not. A decided request is kept as it was decided.
+
+**Closed by the system.** A request belongs to the subscription it was asked for. It is closed
+without a decision – shown as **Closed** with the reason, and the directors are told as of a
+decision – when the subscription ends (however it ends: cancelled now, at the end of the period or
+the trial, or with the closing of an offboarding), when a new subscription is started for the
+facility, when you schedule the end of the service, and when you make the same change by hand on
+the facility's page: the plan, the seats or the billing cycle, cancelling at the end of the period,
+reactivating (also a payment, credit note or void that lifts a suspension for non-payment) and
+withdrawing the cancellation. A closed request can no longer be approved, so it never changes the
+subscription it has become; the directors ask again if they still need something. The request
+keeps when and why it was closed; closing it is not an administrative action of its own.
 
 ## Invoices and payments
 

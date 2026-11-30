@@ -4,6 +4,7 @@ import {
   CHANGE_STATUS_TONE,
   changeKindLabel,
   changeStatusLabel,
+  decisionNoteText,
   describeChange,
   useChangeRequestQueue,
   useDecideChange,
@@ -21,7 +22,7 @@ import {
   Table,
   TextAreaField,
 } from '../../../components/ui';
-import { formatDateTime } from '../../../format';
+import { formatDateTime, formatNumber } from '../../../format';
 import { t } from '../../../i18n';
 
 type Decision = { request: AdminChangeRequest; decision: 'approve' | 'decline' };
@@ -32,7 +33,9 @@ function approvalText(r: AdminChangeRequest) {
     case 'SEATS':
       return t('The number of staff accounts changes now; the price stays as agreed.');
     case 'PLAN':
-      return t('The plan changes now, with its catalogue price and seat limit.');
+      return t(
+        'The plan changes now, with its catalogue price and seat limit; seats bought for the current plan no longer apply.',
+      );
     case 'CYCLE':
       return t(
         'The new billing cycle starts with the renewal (during a trial, at once), at the plan’s price for that cycle.',
@@ -42,17 +45,58 @@ function approvalText(r: AdminChangeRequest) {
         'The subscription is cancelled at the end of the period. The director’s note is the reason in the history unless you write one.',
       );
     case 'REACTIVATE':
-      return t(
-        'A suspended subscription is reactivated; otherwise the scheduled cancellation is withdrawn.',
-      );
+      // Exactly what the director asked, as the subscription was then.
+      return r.payload.action === 'LIFT_SUSPENSION'
+        ? t(
+            'The suspension is lifted, as with your own Reactivate; a scheduled cancellation stays.',
+          )
+        : r.payload.action === 'WITHDRAW_CANCELLATION'
+          ? t(
+              'The scheduled cancellation is withdrawn: the subscription renews at the end of the period.',
+            )
+          : t(
+              'This request does not say whether it is to lift the suspension or to withdraw the cancellation. Decline it; the director can ask again.',
+            );
   }
+}
+
+/**
+ * A plan change: the staff accounts the facility has afterwards, and a warning when more are
+ * active than the new plan allows – they all stay active (H74); only new ones wait.
+ */
+function PlanSeats({
+  request,
+  detail,
+}: {
+  request: AdminChangeRequest;
+  detail: OrganizationDetail;
+}) {
+  const limit = request.planSeatLimit;
+  const over = limit !== null && detail.seatsUsed > limit;
+  return (
+    <>
+      <p style={{ margin: 0 }}>
+        {t('Staff accounts after the change: {limit}', {
+          limit: limit === null ? t('No limit') : formatNumber(limit),
+        })}
+      </p>
+      {over && (
+        <Alert tone="warning">
+          {t(
+            '{count} staff accounts are active, more than the new plan allows. They all stay active; new staff accounts can be added again once fewer are active or more seats are agreed.',
+            { count: formatNumber(detail.seatsUsed) },
+          )}
+        </Alert>
+      )}
+    </>
+  );
 }
 
 /**
  * Facility page (admin): the facility's change requests – pending ones to approve (the change is
  * applied as requested, with its history and audit) or decline with a reason, then the decided
- * ones. Fetches its own data and renders nothing when the facility never asked; it sits in the
- * page's stack, under the subscription. Round 3, builder C1.
+ * ones and those the system closed, with its note. Fetches its own data and renders nothing when
+ * the facility never asked; it sits in the page's stack, under the subscription. Round 3, C1.
  */
 export function ChangeRequestsCard({ detail }: { detail: OrganizationDetail }) {
   const query = useChangeRequestQueue({ facilityId: detail.facility.id, status: 'ALL' });
@@ -65,6 +109,16 @@ export function ChangeRequestsCard({ detail }: { detail: OrganizationDetail }) {
     if (hash === '#change-requests' && items.length)
       ref.current?.scrollIntoView({ block: 'start' });
   }, [hash, items.length]);
+  // A change on this page (by hand, an end, a restart, a payment) writes a history entry and may
+  // close a waiting request: look again, so it is not offered for approval any more.
+  const latestEvent = detail.events[0]?.id ?? null;
+  const seenEvent = useRef(latestEvent);
+  const { refetch } = query;
+  useEffect(() => {
+    if (seenEvent.current === latestEvent) return;
+    seenEvent.current = latestEvent;
+    void refetch();
+  }, [latestEvent, refetch]);
   if (!items.length) return null;
   return (
     <section id="change-requests" ref={ref} aria-label={t('Change requests from directors')}>
@@ -105,11 +159,15 @@ export function ChangeRequestsCard({ detail }: { detail: OrganizationDetail }) {
                             name: r.decidedBy?.fullName ?? '—',
                             date: formatDateTime(r.decidedAt),
                           })
-                        : t('Decided by {name} on {date}', {
-                            name: r.decidedBy?.fullName ?? '—',
-                            date: formatDateTime(r.decidedAt),
-                          })}
-                      {r.decisionNote && <div className="muted">“{r.decisionNote}”</div>}
+                        : r.status === 'CLOSED'
+                          ? t('Closed by the system on {date}', {
+                              date: formatDateTime(r.decidedAt),
+                            })
+                          : t('Decided by {name} on {date}', {
+                              name: r.decidedBy?.fullName ?? '—',
+                              date: formatDateTime(r.decidedAt),
+                            })}
+                      {r.decisionNote && <div className="muted">“{decisionNoteText(r)}”</div>}
                     </>
                   ) : (
                     '—'
@@ -152,13 +210,20 @@ export function ChangeRequestsCard({ detail }: { detail: OrganizationDetail }) {
             : ''
         }
       >
-        {deciding && <DecisionForm {...deciding} onDone={() => setDeciding(null)} />}
+        {deciding && (
+          <DecisionForm {...deciding} detail={detail} onDone={() => setDeciding(null)} />
+        )}
       </Dialog>
     </section>
   );
 }
 
-function DecisionForm({ request, decision, onDone }: Decision & { onDone: () => void }) {
+function DecisionForm({
+  request,
+  decision,
+  detail,
+  onDone,
+}: Decision & { detail: OrganizationDetail; onDone: () => void }) {
   const decide = useDecideChange();
   const approving = decision === 'approve';
   function onSubmit(e: FormEvent<HTMLFormElement>) {
@@ -173,11 +238,14 @@ function DecisionForm({ request, decision, onDone }: Decision & { onDone: () => 
         {describeChange(request) && <> · {describeChange(request)}</>}
       </p>
       {approving ? (
-        <Alert tone="info" title={approvalText(request)}>
-          {t(
-            'It is applied with the same rules, history and audit as your own changes. The directors are notified.',
-          )}
-        </Alert>
+        <>
+          <Alert tone="info" title={approvalText(request)}>
+            {t(
+              'It is applied with the same rules, history and audit as your own changes. The directors are notified.',
+            )}
+          </Alert>
+          {request.kind === 'PLAN' && <PlanSeats request={request} detail={detail} />}
+        </>
       ) : (
         <p className="muted" style={{ margin: 0 }}>
           {t('Nothing changes. The directors are notified and read your reason.')}

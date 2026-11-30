@@ -26,6 +26,7 @@ import { notifyUsers } from '../notifications/notifications.service.js';
 import { raiseOperatorAlert, resolveOperatorAlert } from '../platform/alerts.js';
 import { recordRun, registerWorker } from '../../lib/worker-runs.js';
 import { queueBillingDocument } from './billing-documents.js';
+import { closePendingChangeRequests } from './change-requests.js';
 
 /*
  * Subscriptions of facilities to the service.
@@ -648,7 +649,8 @@ export const cancellationDue = (
 /**
  * Ends a subscription (status CANCELLED) at `at`: no new period and no invoice. Open invoices stay
  * open – they are still owed. Writes the history entry (and the audit entry for an administrator's
- * action) and tells the directors.
+ * action) and tells the directors. Every way a subscription ends comes here, so its directors'
+ * waiting change requests are closed with it: they belong to this contract, never the next one.
  */
 export async function endSubscription(
   executor: Executor,
@@ -701,6 +703,7 @@ export async function endSubscription(
     );
   }
   await notifyDirectors(executor, s.facilityId, 'Your facility’s subscription has ended');
+  await closePendingChangeRequests(executor, s.id, 'ENDED');
   return updated!;
 }
 
@@ -793,6 +796,12 @@ export async function restoreStanding(
   });
   await auditChange(executor, opts.actor, s, { event: 'REACTIVATED', status }, opts.meta);
   await notifyLifted(executor, updated!, now);
+  // The suspension is lifted: a director's waiting request to lift it has been done this way.
+  if (s.status === 'SUSPENDED') {
+    await closePendingChangeRequests(executor, s.id, 'DONE_BY_OPERATOR', ['REACTIVATE'], {
+      reactivate: 'LIFT_SUSPENSION',
+    });
+  }
   if (invoiceNow) {
     await recordScheduledCycle(executor, s, updated!, now);
     await issueInvoice(

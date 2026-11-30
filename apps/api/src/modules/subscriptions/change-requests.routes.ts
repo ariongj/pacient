@@ -28,6 +28,7 @@ import {
   listChangeRequests,
   notifyDecision,
   pendingCount,
+  reactivateActionOf,
   type ChangeRequest,
 } from './change-requests.js';
 import { facilityReadiness, trialsEndingNotReady } from './readiness.js';
@@ -54,7 +55,12 @@ import type { Subscription } from './subscriptions.service.js';
  * Audit: subscription.change_requested and .change_withdrawn are the facility's actions;
  * .change_approved and .change_declined the administrator's (in the administrative audit, with
  * the subscription as their target). The change itself is audited by changes.ts as
- * billing.subscription.changed in the same transaction. Notes are never in the audit.
+ * billing.subscription.changed in the same transaction. Notes are never in the audit – neither the
+ * director's nor the operator's, also not as the reason of an approved cancellation.
+ *
+ * A request the system closed (CLOSED: its subscription ended, was started again, has an agreed
+ * end of the service, or the operator made that change by hand) is listed with its note and can no
+ * longer be decided or withdrawn.
  */
 export const changeRequestsDirectorRouter = Router();
 export const changeRequestsAdminRouter = Router();
@@ -90,8 +96,12 @@ const CreateInput = z.discriminatedUnion('kind', [
 ]);
 type CreateValues = z.infer<typeof CreateInput>;
 
-/** What is stored as asked: only the fields of the kind. */
-function payloadOf(input: CreateValues): SubscriptionChangePayload {
+/**
+ * What is stored as asked: only the fields of the kind. Reactivating means lifting the suspension
+ * or withdrawing the scheduled cancellation, whichever the subscription had when the director
+ * asked (what their form told them); approving does exactly that, or is refused.
+ */
+function payloadOf(input: CreateValues, s: Subscription): SubscriptionChangePayload {
   switch (input.kind) {
     case 'PLAN':
       return { planId: input.planId };
@@ -101,8 +111,10 @@ function payloadOf(input: CreateValues): SubscriptionChangePayload {
       return { cycle: input.cycle };
     case 'CANCEL':
       return { atPeriodEnd: true };
-    case 'REACTIVATE':
-      return {};
+    case 'REACTIVATE': {
+      const action = reactivateActionOf(s);
+      return action ? { action } : {};
+    }
   }
 }
 
@@ -183,7 +195,6 @@ changeRequestsDirectorRouter.post('/change-requests', async (req, res) => {
   const { ctx, facilityId } = ownFacility(req);
   const input = parse(CreateInput, req.body);
   if (input.note) assertNoPatientData({ note: input.note });
-  const payload = payloadOf(input);
   const meta = requestMeta(req);
   let id: string;
   try {
@@ -195,6 +206,7 @@ changeRequestsDirectorRouter.post('/change-requests', async (req, res) => {
       if (!s) {
         throw conflict('Your facility has no subscription yet. Contact the service operator.');
       }
+      const payload = payloadOf(input, s);
       const blocker = await changeBlocker(tx, s, input.kind, payload);
       if (blocker) throw conflict(blocker);
       const [pending] = await tx
@@ -252,7 +264,9 @@ async function lockPending(tx: Executor, id: string, where?: SQL): Promise<Chang
     throw conflict(
       request.status === 'WITHDRAWN'
         ? 'This request was withdrawn.'
-        : 'This request has already been decided.',
+        : request.status === 'CLOSED'
+          ? 'This request was closed without a decision.'
+          : 'This request has already been decided.',
     );
   }
   return request;
@@ -334,9 +348,13 @@ const ApproveInput = z.object({ note: OptionalNote });
 const DeclineInput = z.object({ note: Reason });
 
 /**
- * Runs a decision on a pending request with the request and its subscription locked (in that
- * order; nothing locks them the other way round), the audit entry and the directors'
- * notification in the same transaction.
+ * Runs a decision on a pending request with its subscription and then the request locked, the
+ * audit entry and the directors' notification in the same transaction. Subscription first is the
+ * order of every change of a subscription: a change by hand, an end or a restart locks it and then
+ * closes its pending requests (closePendingChangeRequests), so the other order could deadlock. A
+ * request decided or closed meanwhile is refused once its lock is ours. The request is decided
+ * before the change is applied, so that nothing the change closes on its way can include it; a
+ * refused or failed change rolls the decision back with it.
  */
 async function decide(
   req: Request,
@@ -354,18 +372,24 @@ async function decide(
   const { id } = parse(IdParam, req.params);
   const meta = requestMeta(req);
   await db.transaction(async (tx) => {
-    const request = await lockPending(tx, id);
+    // Which subscription a request is for never changes (database guard): read it unlocked.
+    const [found] = await tx
+      .select({ subscriptionId: subscriptionChangeRequests.subscriptionId })
+      .from(subscriptionChangeRequests)
+      .where(eq(subscriptionChangeRequests.id, id));
+    if (!found) throw notFound('Change request not found');
     const [s] = await tx
       .select()
       .from(subscriptions)
-      .where(eq(subscriptions.id, request.subscriptionId))
+      .where(eq(subscriptions.id, found.subscriptionId))
       .for('update');
     if (!s) throw notFound('Subscription not found');
-    if (apply) await apply(tx, s, request, ctx, meta);
+    const request = await lockPending(tx, id);
     await tx
       .update(subscriptionChangeRequests)
       .set({ status: decision, decidedById: ctx.userId, decidedAt: new Date(), decisionNote: note })
       .where(eq(subscriptionChangeRequests.id, id));
+    if (apply) await apply(tx, s, request, ctx, meta);
     await audit(
       {
         action:
@@ -393,8 +417,8 @@ async function decide(
 
 /**
  * Approves a request: exactly the requested change is applied (applyChange), unless it is no
- * longer possible – then 409 with the reason, and the request stays pending for the administrator
- * to decline with that reason.
+ * longer possible on the subscription as it is now (changeBlocker) – then 409 with the reason, and
+ * the request stays pending for the administrator to decline with that reason.
  */
 changeRequestsAdminRouter.post('/change-requests/:id/approve', async (req, res) => {
   const { note } = parse(ApproveInput, req.body ?? {});

@@ -13,6 +13,19 @@ export const changerequests: Record<string, string> = {
   'Approved|change request': 'Miratuar',
   'Declined|change request': 'Refuzuar',
   'Withdrawn|change request': 'Tërhequr',
+  'Closed|change request': 'Mbyllur',
+  'Closed by the system on {date}': 'Mbyllur nga sistemi më {date}',
+  'Lift the suspension': 'Heqja e pezullimit',
+  'Withdraw the scheduled cancellation': 'Tërheqja e anulimit të planifikuar',
+  // The system's note of a closed request (stored in English, shown translated).
+  'Closed without a decision: the subscription it was asked for has ended.':
+    'Mbyllur pa vendim: abonimi për të cilin u kërkua ka përfunduar.',
+  'Closed without a decision: a new subscription was started in place of the one it was asked for. Ask again if the change is still needed.':
+    'Mbyllur pa vendim: në vend të abonimit për të cilin u kërkua filloi një abonim i ri. Kërkojeni sërish nëse ndryshimi nevojitet ende.',
+  'Closed without a decision: the end of the service for your facility is agreed. Contact the service operator about any change.':
+    'Mbyllur pa vendim: përfundimi i shërbimit për institucionin tuaj është rënë dakord. Për çdo ndryshim kontaktoni operatorin e shërbimit.',
+  'Closed without a decision: the service operator has changed this part of the subscription directly since. Ask again if a change is still needed.':
+    'Mbyllur pa vendim: operatori i shërbimit e ka ndryshuar që atëherë drejtpërdrejt këtë pjesë të abonimit. Kërkojeni sërish nëse nevojitet ende një ndryshim.',
   '{count} staff accounts in total': '{count} llogari të stafit gjithsej',
   'Billed yearly from the renewal': 'Faturim vjetor nga rinovimi',
   'Billed monthly from the renewal': 'Faturim mujor nga rinovimi',
@@ -67,14 +80,19 @@ export const changerequests: Record<string, string> = {
   'Decline the request': 'Refuzoni kërkesën',
   'The number of staff accounts changes now; the price stays as agreed.':
     'Numri i llogarive të stafit ndryshon tani; çmimi mbetet siç është rënë dakord.',
-  'The plan changes now, with its catalogue price and seat limit.':
-    'Plani ndryshon tani, me çmimin e katalogut dhe kufirin e vendeve të tij.',
+  'The plan changes now, with its catalogue price and seat limit; seats bought for the current plan no longer apply.':
+    'Plani ndryshon tani, me çmimin e katalogut dhe kufirin e vendeve të tij; vendet e blera për planin aktual nuk vlejnë më.',
+  'Staff accounts after the change: {limit}': 'Llogaritë e stafit pas ndryshimit: {limit}',
+  '{count} staff accounts are active, more than the new plan allows. They all stay active; new staff accounts can be added again once fewer are active or more seats are agreed.':
+    '{count} llogari të stafit janë aktive, më shumë se sa lejon plani i ri. Të gjitha mbeten aktive; llogari të reja të stafit mund të shtohen sërish kur të ketë më pak aktive ose kur të bihet dakord për më shumë vende.',
   'The new billing cycle starts with the renewal (during a trial, at once), at the plan’s price for that cycle.':
     'Cikli i ri i faturimit fillon me rinovimin (gjatë periudhës provuese, menjëherë), me çmimin e planit për atë cikël.',
   'The subscription is cancelled at the end of the period. The director’s note is the reason in the history unless you write one.':
     'Abonimi anulohet në fund të periudhës. Shënimi i drejtorit është arsyeja në historik, përveç nëse shkruani një tjetër.',
-  'A suspended subscription is reactivated; otherwise the scheduled cancellation is withdrawn.':
-    'Një abonim i pezulluar riaktivizohet; përndryshe tërhiqet anulimi i planifikuar.',
+  'The suspension is lifted, as with your own Reactivate; a scheduled cancellation stays.':
+    'Pezullimi hiqet, si me Riaktivizimin tuaj; një anulim i planifikuar mbetet.',
+  'The scheduled cancellation is withdrawn: the subscription renews at the end of the period.':
+    'Anulimi i planifikuar tërhiqet: abonimi rinovohet në fund të periudhës.',
   'It is applied with the same rules, history and audit as your own changes. The directors are notified.':
     'Zbatohet me të njëjtat rregulla, historik dhe auditim si ndryshimet tuaja. Drejtorët njoftohen.',
   'Nothing changes. The directors are notified and read your reason.':
@@ -105,7 +123,22 @@ export const changerequests: Record<string, string> = {
     'Abonimi as nuk është i pezulluar, as i anuluar për në fund të periudhës, prandaj nuk ka çfarë të riaktivizohet.',
   'This request was withdrawn.': 'Kjo kërkesë u tërhoq.',
   'This request has already been decided.': 'Për këtë kërkesë është vendosur tashmë.',
+  'This request was closed without a decision.': 'Kjo kërkesë u mbyll pa vendim.',
   'Change request not found': 'Kërkesa për ndryshim nuk u gjet',
+  'The end of the service for your facility is agreed, so its subscription is no longer changed on request. Contact the service operator.':
+    'Përfundimi i shërbimit për institucionin tuaj është rënë dakord, prandaj abonimi i tij nuk ndryshohet më me kërkesë. Kontaktoni operatorin e shërbimit.',
+  'Your facility has asked to end the service. Withdraw that request first to reactivate the subscription.':
+    'Institucioni juaj ka kërkuar përfundimin e shërbimit. Për ta riaktivizuar abonimin, tërhiqeni më parë atë kërkesë.',
+  'The suspension was lifted after the request, so there is nothing to reactivate.':
+    'Pezullimi u hoq pas kërkesës, prandaj nuk ka çfarë të riaktivizohet.',
+  'No cancellation is scheduled any more, so there is nothing to withdraw.':
+    'Nuk ka më anulim të planifikuar, prandaj nuk ka çfarë të tërhiqet.',
+  'The subscription was suspended after the request. Reactivate it first, then approve the request – or decline it.':
+    'Abonimi u pezullua pas kërkesës. Riaktivizojeni më parë, pastaj miratoni kërkesën – ose refuzojeni.',
+  'This request does not say whether it is to lift the suspension or to withdraw the cancellation. Decline it; the director can ask again.':
+    'Kjo kërkesë nuk thotë nëse është për heqjen e pezullimit apo për tërheqjen e anulimit. Refuzojeni; drejtori mund ta kërkojë sërish.',
+  'The end of the service is agreed for this facility. If it stays, withdraw the end of the service first.':
+    'Përfundimi i shërbimit për këtë institucion është rënë dakord. Nëse ai mbetet, tërhiqeni më parë përfundimin e shërbimit.',
   // Readiness and "Getting started".
   'Invite a director': 'Ftoni një drejtor',
   'A director activates the account': 'Një drejtor aktivizon llogarinë',

@@ -5512,14 +5512,21 @@ export interface SubscriptionChangePayload {
   cycle?: 'MONTHLY' | 'YEARLY';
   /** CANCEL: at the end of the current period (true) rather than now. */
   atPeriodEnd?: boolean;
+  /**
+   * REACTIVATE: what reactivating meant when the director asked – lifting the suspension, or
+   * withdrawing the cancellation scheduled for the end of the period. Approving does exactly that.
+   * Requests stored before it was recorded have none: they cannot be approved (asked again).
+   */
+  action?: 'LIFT_SUSPENSION' | 'WITHDRAW_CANCELLATION';
 }
 
 /**
  * A director's request to change the facility's subscription. The operator decides: approving
  * applies exactly the requested change through the subscription logic (its history and audit in
  * the same transaction). One pending request per subscription and kind. A decided request is kept
- * as decided (database guard: PENDING changes once, to APPROVED, DECLINED or WITHDRAWN, with the
- * decision columns, and nothing else ever changes; never deleted). Round 3, C1.
+ * as decided (database guard: PENDING changes once, to APPROVED, DECLINED or WITHDRAWN, or – by the
+ * system, when its subscription ends, restarts, is ending or was changed so by hand – CLOSED, with
+ * the decision columns, and nothing else ever changes; never deleted). Round 3, C1.
  */
 export const subscriptionChangeRequests = pgTable(
   'subscription_change_requests',
@@ -5539,10 +5546,10 @@ export const subscriptionChangeRequests = pgTable(
     /** The director's note to the operator. */
     note: varchar('note', { length: 1000 }),
     status: subscriptionChangeStatusEnum('status').notNull().default('PENDING'),
-    /** Who decided (an administrator) or withdrew it (a director). */
+    /** Who decided (an administrator) or withdrew it (a director); none when the system closed it. */
     decidedById: uuid('decided_by_id').references(() => users.id, { onDelete: 'restrict' }),
     decidedAt: timestamp('decided_at', { withTimezone: true }),
-    /** The operator's reason; required when declining. */
+    /** The operator's note or reason (required when declining); the system's when it closed it. */
     decisionNote: varchar('decision_note', { length: 1000 }),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },

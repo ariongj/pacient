@@ -1,8 +1,9 @@
-import { eq } from 'drizzle-orm';
+import { and, eq, inArray } from 'drizzle-orm';
 import type { Executor } from '../../db/client.js';
-import { subscriptionPlans, subscriptions } from '../../db/schema.js';
+import { facilityOffboardings, subscriptionPlans, subscriptions } from '../../db/schema.js';
 import { badRequest, conflict } from '../../lib/errors.js';
 import type { AuthContext, RequestMeta } from '../../lib/http.js';
+import { closePendingChangeRequests, type ChangeKind } from './change-requests.js';
 import {
   auditChange,
   cancellationDue,
@@ -28,6 +29,10 @@ import {
  * admin.routes.ts call them on a row-locked subscription, and so do the approval of a director's
  * change request (round 3, C1) and the scheduling of an offboarding (round 3, C4): the same rules,
  * the same history and audit, whoever asked. `ctx` is the administrator who decided.
+ *
+ * A change made by hand closes a director's waiting request for the same change (it was asked of
+ * the subscription as it was before); `fromRequest` – the id of the request being approved – marks
+ * the change as that request's own, which closes nothing.
  */
 type Admin = Pick<AuthContext, 'userId' | 'role' | 'facilityId'>;
 
@@ -50,6 +55,8 @@ export interface SubscriptionChange {
   /** The price per the chosen cycle; without it a new plan or cycle takes the catalogue price. */
   priceCents?: number;
   note?: string | null;
+  /** The director's request this change applies (its approval); unset for a change by hand. */
+  fromRequest?: string;
 }
 
 /**
@@ -178,17 +185,28 @@ export async function changeSubscription(
   if (planChanged) {
     await notifyDirectors(tx, s.facilityId, 'Your facility’s subscription was changed');
   }
+  if (!input.fromRequest) {
+    const done: ChangeKind[] = [];
+    if (planChanged) done.push('PLAN');
+    if (seats !== s.seats) done.push('SEATS');
+    if (billingCycle !== s.billingCycle || nextBillingCycle !== s.nextBillingCycle) {
+      done.push('CYCLE');
+    }
+    await closePendingChangeRequests(tx, s.id, 'DONE_BY_OPERATOR', done);
+  }
 }
 
 /**
  * Cancels now or at the end of the period (of a trial: at its end). Cancelling now leaves the open
  * invoices – also the one of the current period – open: they are still owed, and are paid or
- * voided before the facility can subscribe again.
+ * voided before the facility can subscribe again. The reason goes into the history; applying a
+ * director's request (`fromRequest`), its reason is free text of the director or the approving
+ * administrator, so the audit records only that a reason was given and which request it was.
  */
 export async function cancelSubscription(
   tx: Executor,
   s: Subscription,
-  input: { atPeriodEnd: boolean; reason: string },
+  input: { atPeriodEnd: boolean; reason: string; fromRequest?: string },
   ctx: Admin,
   meta?: RequestMeta,
 ) {
@@ -213,30 +231,72 @@ export async function cancelSubscription(
       data: { endsAt },
       note: input.reason,
     });
-    await auditChange(tx, ctx, s, { event: 'CANCELLATION_SCHEDULED', reason: input.reason }, meta);
+    await auditChange(
+      tx,
+      ctx,
+      s,
+      input.fromRequest
+        ? { event: 'CANCELLATION_SCHEDULED', reasonGiven: true, fromRequest: input.fromRequest }
+        : { event: 'CANCELLATION_SCHEDULED', reason: input.reason },
+      meta,
+    );
     await notifyDirectors(tx, s.facilityId, 'Your facility’s subscription will end on {date}', {
       date: endsAt,
     });
+    if (!input.fromRequest) {
+      await closePendingChangeRequests(tx, s.id, 'DONE_BY_OPERATOR', ['CANCEL']);
+    }
     return;
   }
   await endSubscription(tx, s, { at: new Date(), actor: ctx, meta, note: input.reason });
 }
 
-/** Withdraws a cancellation scheduled for the end of the period: the subscription continues. */
+/**
+ * Withdraws a cancellation scheduled for the end of the period: the subscription continues. The
+ * note (an approval's) goes into the history. Refused while the end of the service is agreed with
+ * the facility (an offboarding scheduled, round 3 C4): that cancellation is the agreement's, and
+ * withdrawing it alone would be undone by the offboarding job – with contradicting notices to the
+ * directors and, at the period end, a renewal invoiced past the agreed end.
+ */
 export async function withdrawCancellation(
   tx: Executor,
   s: Subscription,
   ctx: Admin,
   meta?: RequestMeta,
+  input: { note?: string | null; fromRequest?: string } = {},
 ) {
   if (!s.cancelAtPeriodEnd) throw conflict('No cancellation is scheduled');
+  const [agreed] = await tx
+    .select({ id: facilityOffboardings.id })
+    .from(facilityOffboardings)
+    .where(
+      and(
+        eq(facilityOffboardings.facilityId, s.facilityId),
+        inArray(facilityOffboardings.status, ['SCHEDULED', 'EXPORT_READY']),
+      ),
+    );
+  if (agreed) {
+    throw conflict(
+      'The end of the service is agreed for this facility. If it stays, withdraw the end of the service first.',
+    );
+  }
   await tx
     .update(subscriptions)
     .set({ cancelAtPeriodEnd: false })
     .where(eq(subscriptions.id, s.id));
-  await recordEvent(tx, { subscription: s, type: 'CANCELLATION_WITHDRAWN', actor: ctx });
+  await recordEvent(tx, {
+    subscription: s,
+    type: 'CANCELLATION_WITHDRAWN',
+    actor: ctx,
+    note: input.note ?? null,
+  });
   await auditChange(tx, ctx, s, { event: 'CANCELLATION_WITHDRAWN' }, meta);
   await notifyDirectors(tx, s.facilityId, 'Your facility’s subscription will continue');
+  if (!input.fromRequest) {
+    await closePendingChangeRequests(tx, s.id, 'DONE_BY_OPERATOR', ['REACTIVATE'], {
+      reactivate: 'WITHDRAW_CANCELLATION',
+    });
+  }
 }
 
 /**
@@ -250,7 +310,7 @@ export async function withdrawCancellation(
 export async function reactivateSubscription(
   tx: Executor,
   s: Subscription,
-  input: { note?: string | null },
+  input: { note?: string | null; fromRequest?: string },
   ctx: Admin,
   meta?: RequestMeta,
 ): Promise<'REACTIVATED' | 'ENDED'> {
@@ -287,6 +347,11 @@ export async function reactivateSubscription(
   });
   await auditChange(tx, ctx, s, { event: 'REACTIVATED', status }, meta);
   await notifyLifted(tx, updated!, now);
+  if (!input.fromRequest) {
+    await closePendingChangeRequests(tx, s.id, 'DONE_BY_OPERATOR', ['REACTIVATE'], {
+      reactivate: 'LIFT_SUSPENSION',
+    });
+  }
   if (newPeriod) {
     await recordScheduledCycle(tx, s, updated!, now);
     await issueInvoice(

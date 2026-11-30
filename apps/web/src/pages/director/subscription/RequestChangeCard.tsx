@@ -4,6 +4,7 @@ import {
   CHANGE_STATUS_TONE,
   changeKindLabel,
   changeStatusLabel,
+  decisionNoteText,
   describeChange,
   useAskForChange,
   useMyChangeRequests,
@@ -15,6 +16,7 @@ import {
   type MyChangeRequest,
 } from '../../../api/changerequests';
 import { ApiError } from '../../../api/client';
+import { isScheduled, OPEN_STATUSES, useMyOffboarding } from '../../../api/offboarding';
 import {
   formatMoney,
   inTrialWindow,
@@ -56,21 +58,28 @@ const ASK_LABELS: Record<ChangeKind, (s: Subscribed['subscription']) => string> 
   REACTIVATE: () => t('Reactivate|change request'),
 };
 
+/** The facility's end of the service: none open, asked for by a director, or agreed (scheduled). */
+type EndOfService = 'NONE' | 'ASKED' | 'AGREED';
+
+const canReactivate = (s: Subscribed['subscription']) =>
+  s.status === 'SUSPENDED' || s.cancelAtPeriodEnd;
+
 /**
  * The kinds a director can ask for now – the same rules the server applies when they ask: more
  * seats only with a seat limit, another plan only when one is offered, a new cycle only while the
  * subscription renews, cancelling only while it runs (not suspended, not already scheduled),
- * reactivating only when suspended or cancelled at the end of the period.
+ * reactivating only when suspended or cancelled at the end of the period and the facility has not
+ * asked to end the service. Once that end is agreed, nothing is changed on request.
  */
-function offered(data: Subscribed, plans: ComparedPlan[]): ChangeKind[] {
+function offered(data: Subscribed, plans: ComparedPlan[], end: EndOfService): ChangeKind[] {
   const s = data.subscription;
-  if (s.status === 'CANCELLED' || s.status === 'EXPIRED') return [];
+  if (s.status === 'CANCELLED' || s.status === 'EXPIRED' || end === 'AGREED') return [];
   const kinds: ChangeKind[] = [];
   if (data.seatLimit !== null) kinds.push('SEATS');
   if (plans.some((p) => p.isActive && !p.current)) kinds.push('PLAN');
   if (!s.cancelAtPeriodEnd) kinds.push('CYCLE');
   if (s.status !== 'SUSPENDED' && !s.cancelAtPeriodEnd) kinds.push('CANCEL');
-  if (s.status === 'SUSPENDED' || s.cancelAtPeriodEnd) kinds.push('REACTIVATE');
+  if (canReactivate(s) && end === 'NONE') kinds.push('REACTIVATE');
   return kinds;
 }
 
@@ -79,7 +88,9 @@ function offered(data: Subscribed, plans: ComparedPlan[]): ChangeKind[] {
  * with prices and seats, the current one marked) and one form per kind with a note: more seats,
  * another plan, yearly or monthly billing, cancelling at the end of the period, reactivating (only
  * when suspended or cancelled at the end of the period). One pending request per kind; a pending
- * one can be withdrawn. Shown under "Your plan" for a facility with a subscription; renders
+ * one can be withdrawn. While the facility's end of the service is agreed nothing is offered, and
+ * reactivating not while the facility has asked to end it (the line says why). Requests the system
+ * closed show its note. Shown under "Your plan" for a facility with a subscription; renders
  * nothing when there is nothing to offer. Round 3, builder C1.
  *
  * The staff page's seat-limit message links here with ?request=SEATS: the seats form opens.
@@ -87,6 +98,8 @@ function offered(data: Subscribed, plans: ComparedPlan[]): ChangeKind[] {
 export function RequestChangeCard({ data }: { data: MySubscription }) {
   const plans = usePlanComparison(Boolean(data.subscription));
   const requests = useMyChangeRequests(Boolean(data.subscription));
+  // The same query as the "End of the service" card on this page (fetched once).
+  const offboarding = useMyOffboarding();
   const [asking, setAsking] = useState<ChangeKind | null>(null);
   const [sent, setSent] = useState<ChangeKind | null>(null);
   const [params, setParams] = useSearchParams();
@@ -95,7 +108,29 @@ export function RequestChangeCard({ data }: { data: MySubscription }) {
   const linked = params.get('request');
 
   const s = data.subscription;
-  const kinds = s && plans.data ? offered(data as Subscribed, plans.data) : [];
+  const current = offboarding.data?.current;
+  const end: EndOfService =
+    current && OPEN_STATUSES.includes(current.status)
+      ? isScheduled(current.status)
+        ? 'AGREED'
+        : 'ASKED'
+      : 'NONE';
+  // Not offered until the end of the service is known (the server refuses what does not apply).
+  const kinds =
+    s && plans.data && !offboarding.isPending ? offered(data as Subscribed, plans.data, end) : [];
+  // What is not offered while an end of the service is open, in the server's words.
+  const endNotice =
+    !s || s.status === 'CANCELLED' || s.status === 'EXPIRED'
+      ? null
+      : end === 'AGREED'
+        ? t(
+            'The end of the service for your facility is agreed, so its subscription is no longer changed on request. Contact the service operator.',
+          )
+        : end === 'ASKED' && canReactivate(s)
+          ? t(
+              'Your facility has asked to end the service. Withdraw that request first to reactivate the subscription.',
+            )
+          : null;
   const pending = new Map(
     (requests.data ?? []).filter((r) => r.status === 'PENDING').map((r) => [r.kind, r]),
   );
@@ -108,7 +143,7 @@ export function RequestChangeCard({ data }: { data: MySubscription }) {
 
   // Linked from the staff page (?request=SEATS): bring the card into view and open that form.
   useEffect(() => {
-    if (!linked || !plans.data || !requests.data) return;
+    if (!linked || !plans.data || !requests.data || offboarding.isPending) return;
     ref.current?.scrollIntoView({ block: 'start' });
     const kind = linked as ChangeKind;
     if (kinds.includes(kind) && !pending.has(kind)) setAsking(kind);
@@ -119,7 +154,7 @@ export function RequestChangeCard({ data }: { data: MySubscription }) {
       },
       { replace: true },
     );
-  }, [linked, plans.data, requests.data]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [linked, plans.data, requests.data, offboarding.isPending]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!s) return null;
   const ended = s.status === 'CANCELLED' || s.status === 'EXPIRED';
@@ -163,6 +198,11 @@ export function RequestChangeCard({ data }: { data: MySubscription }) {
                 );
               })}
             </div>
+          )}
+          {endNotice && (
+            <p className="muted" style={{ margin: 0 }}>
+              {endNotice}
+            </p>
           )}
           {[...pending.keys()].map((kind) => (
             <p key={kind} id={`pending-${kind}`} className="muted" style={{ margin: 0 }}>
@@ -273,11 +313,15 @@ function RequestTable({ items }: { items: MyChangeRequest[] }) {
                   <>
                     {r.byOperator
                       ? t('The service operator, {date}', { date: formatDateTime(r.decidedAt) })
-                      : t('Withdrawn by {name} on {date}', {
-                          name: r.decidedBy?.fullName ?? '—',
-                          date: formatDateTime(r.decidedAt),
-                        })}
-                    {r.decisionNote && <div className="muted">“{r.decisionNote}”</div>}
+                      : r.status === 'CLOSED'
+                        ? t('Closed by the system on {date}', {
+                            date: formatDateTime(r.decidedAt),
+                          })
+                        : t('Withdrawn by {name} on {date}', {
+                            name: r.decidedBy?.fullName ?? '—',
+                            date: formatDateTime(r.decidedAt),
+                          })}
+                    {r.decisionNote && <div className="muted">“{decisionNoteText(r)}”</div>}
                   </>
                 ) : (
                   '—'

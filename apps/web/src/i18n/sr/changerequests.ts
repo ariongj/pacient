@@ -13,6 +13,19 @@ export const changerequests: Record<string, string> = {
   'Approved|change request': 'Odobreno',
   'Declined|change request': 'Odbijeno',
   'Withdrawn|change request': 'Povučeno',
+  'Closed|change request': 'Zatvoreno',
+  'Closed by the system on {date}': 'Zatvorio sistem, {date}',
+  'Lift the suspension': 'Ukidanje suspenzije',
+  'Withdraw the scheduled cancellation': 'Povlačenje zakazanog otkazivanja',
+  // The system's note of a closed request (stored in English, shown translated).
+  'Closed without a decision: the subscription it was asked for has ended.':
+    'Zatvoreno bez odluke: pretplata na koju se zahtev odnosio je završena.',
+  'Closed without a decision: a new subscription was started in place of the one it was asked for. Ask again if the change is still needed.':
+    'Zatvoreno bez odluke: umesto pretplate na koju se zahtev odnosio započeta je nova pretplata. Zatražite ponovo ako je promena i dalje potrebna.',
+  'Closed without a decision: the end of the service for your facility is agreed. Contact the service operator about any change.':
+    'Zatvoreno bez odluke: završetak usluge za vašu ustanovu je dogovoren. Za svaku promenu obratite se operateru usluge.',
+  'Closed without a decision: the service operator has changed this part of the subscription directly since. Ask again if a change is still needed.':
+    'Zatvoreno bez odluke: operater usluge je u međuvremenu neposredno promenio ovaj deo pretplate. Zatražite ponovo ako je promena i dalje potrebna.',
   '{count} staff accounts in total': 'Ukupno {count} naloga osoblja',
   'Billed yearly from the renewal': 'Godišnja naplata od obnove',
   'Billed monthly from the renewal': 'Mesečna naplata od obnove',
@@ -66,14 +79,19 @@ export const changerequests: Record<string, string> = {
   'Decline the request': 'Odbijte zahtev',
   'The number of staff accounts changes now; the price stays as agreed.':
     'Broj naloga osoblja se menja odmah; cena ostaje kako je dogovoreno.',
-  'The plan changes now, with its catalogue price and seat limit.':
-    'Plan se menja odmah, sa svojom kataloškom cenom i ograničenjem mesta.',
+  'The plan changes now, with its catalogue price and seat limit; seats bought for the current plan no longer apply.':
+    'Plan se menja odmah, sa svojom kataloškom cenom i ograničenjem mesta; mesta kupljena za trenutni plan više ne važe.',
+  'Staff accounts after the change: {limit}': 'Nalozi osoblja posle promene: {limit}',
+  '{count} staff accounts are active, more than the new plan allows. They all stay active; new staff accounts can be added again once fewer are active or more seats are agreed.':
+    'Aktivnih naloga osoblja: {count}, više nego što novi plan dozvoljava. Svi ostaju aktivni; novi nalozi osoblja mogu ponovo da se dodaju kada ih bude manje aktivnih ili kada se dogovori više mesta.',
   'The new billing cycle starts with the renewal (during a trial, at once), at the plan’s price for that cycle.':
     'Novi ciklus naplate počinje obnovom (tokom probnog perioda odmah), po ceni plana za taj ciklus.',
   'The subscription is cancelled at the end of the period. The director’s note is the reason in the history unless you write one.':
     'Pretplata se otkazuje na kraju perioda. Beleška direktora je razlog u istoriji, osim ako ne napišete svoj.',
-  'A suspended subscription is reactivated; otherwise the scheduled cancellation is withdrawn.':
-    'Suspendovana pretplata se ponovo aktivira; u suprotnom se povlači zakazano otkazivanje.',
+  'The suspension is lifted, as with your own Reactivate; a scheduled cancellation stays.':
+    'Suspenzija se ukida, kao kod vašeg ponovnog aktiviranja; zakazano otkazivanje ostaje.',
+  'The scheduled cancellation is withdrawn: the subscription renews at the end of the period.':
+    'Zakazano otkazivanje se povlači: pretplata se obnavlja na kraju perioda.',
   'It is applied with the same rules, history and audit as your own changes. The directors are notified.':
     'Primenjuje se po istim pravilima, sa istom istorijom i revizijom kao vaše promene. Direktori se obaveštavaju.',
   'Nothing changes. The directors are notified and read your reason.':
@@ -104,7 +122,22 @@ export const changerequests: Record<string, string> = {
     'Pretplata nije ni suspendovana ni otkazana za kraj perioda, pa nema šta ponovo da se aktivira.',
   'This request was withdrawn.': 'Ovaj zahtev je povučen.',
   'This request has already been decided.': 'O ovom zahtevu je već odlučeno.',
+  'This request was closed without a decision.': 'Ovaj zahtev je zatvoren bez odluke.',
   'Change request not found': 'Zahtev za promenu nije pronađen',
+  'The end of the service for your facility is agreed, so its subscription is no longer changed on request. Contact the service operator.':
+    'Završetak usluge za vašu ustanovu je dogovoren, pa se njena pretplata više ne menja na zahtev. Obratite se operateru usluge.',
+  'Your facility has asked to end the service. Withdraw that request first to reactivate the subscription.':
+    'Vaša ustanova je zatražila završetak usluge. Da biste ponovo aktivirali pretplatu, najpre povucite taj zahtev.',
+  'The suspension was lifted after the request, so there is nothing to reactivate.':
+    'Suspenzija je ukinuta posle zahteva, pa nema šta ponovo da se aktivira.',
+  'No cancellation is scheduled any more, so there is nothing to withdraw.':
+    'Otkazivanje više nije zakazano, pa nema šta da se povuče.',
+  'The subscription was suspended after the request. Reactivate it first, then approve the request – or decline it.':
+    'Pretplata je suspendovana posle zahteva. Najpre je ponovo aktivirajte, pa odobrite zahtev – ili ga odbijte.',
+  'This request does not say whether it is to lift the suspension or to withdraw the cancellation. Decline it; the director can ask again.':
+    'Ovaj zahtev ne navodi da li se odnosi na ukidanje suspenzije ili na povlačenje otkazivanja. Odbijte ga; direktor može ponovo da zatraži.',
+  'The end of the service is agreed for this facility. If it stays, withdraw the end of the service first.':
+    'Završetak usluge za ovu ustanovu je dogovoren. Ako ustanova ostaje, najpre povucite završetak usluge.',
   // Readiness and "Getting started".
   'Invite a director': 'Pozovite direktora',
   'A director activates the account': 'Direktor aktivira nalog',

@@ -13,7 +13,8 @@ import type { BillingCycle } from './subscriptions';
 
 export const CHANGE_KINDS = ['SEATS', 'PLAN', 'CYCLE', 'CANCEL', 'REACTIVATE'] as const;
 export type ChangeKind = (typeof CHANGE_KINDS)[number];
-export type ChangeStatus = 'PENDING' | 'APPROVED' | 'DECLINED' | 'WITHDRAWN';
+/** CLOSED: by the system – the subscription ended, restarted, is ending, or was changed by hand. */
+export type ChangeStatus = 'PENDING' | 'APPROVED' | 'DECLINED' | 'WITHDRAWN' | 'CLOSED';
 
 /** What was asked: only the fields of its kind are set. */
 export interface ChangePayload {
@@ -21,6 +22,8 @@ export interface ChangePayload {
   seats?: number | null;
   cycle?: BillingCycle;
   atPeriodEnd?: boolean;
+  /** REACTIVATE: what reactivating meant when it was asked (absent on old requests). */
+  action?: 'LIFT_SUSPENSION' | 'WITHDRAW_CANCELLATION';
 }
 
 interface ChangeRequestBase {
@@ -35,7 +38,10 @@ interface ChangeRequestBase {
   createdAt: string;
   requestedBy: { id: string; fullName: string };
   decidedAt: string | null;
-  /** The operator's reason (declined) or note (approved), shown to the directors. */
+  /**
+   * The operator's reason (declined) or note (approved), shown to the directors; for a CLOSED
+   * request the system's fixed English note – show it with decisionNoteText().
+   */
   decisionNote: string | null;
 }
 
@@ -49,6 +55,8 @@ export interface MyChangeRequest extends ChangeRequestBase {
 export interface AdminChangeRequest extends ChangeRequestBase {
   facility: { id: string; name: string; code: string };
   subscriptionId: string;
+  /** PLAN: the requested plan's catalogue seat limit, which approving gives (null: no limit). */
+  planSeatLimit: number | null;
   decidedBy: { id: string; fullName: string } | null;
 }
 
@@ -251,6 +259,7 @@ export const changeStatusLabel = (s: ChangeStatus) =>
     APPROVED: t('Approved|change request'),
     DECLINED: t('Declined|change request'),
     WITHDRAWN: t('Withdrawn|change request'),
+    CLOSED: t('Closed|change request'),
   })[s] ?? s;
 
 export const CHANGE_STATUS_TONE = {
@@ -258,7 +267,15 @@ export const CHANGE_STATUS_TONE = {
   APPROVED: 'success',
   DECLINED: 'danger',
   WITHDRAWN: 'neutral',
+  CLOSED: 'neutral',
 } as const;
+
+/**
+ * A decision note as shown: the operator's own words as written; the system's note of a CLOSED
+ * request is one of a few fixed English texts (change-requests.ts CLOSED_NOTES), translated here.
+ */
+export const decisionNoteText = (r: Pick<ChangeRequestBase, 'status' | 'decisionNote'>) =>
+  r.decisionNote && r.status === 'CLOSED' ? t(r.decisionNote) : r.decisionNote;
 
 /** What was asked, in one line: "60 staff accounts", "Hospital plan", "Yearly". */
 export function describeChange(r: Pick<ChangeRequestBase, 'kind' | 'payload' | 'planName'>) {
@@ -277,7 +294,11 @@ export function describeChange(r: Pick<ChangeRequestBase, 'kind' | 'payload' | '
     case 'CANCEL':
       return t('The subscription ends with the current period');
     case 'REACTIVATE':
-      return null;
+      return r.payload.action === 'LIFT_SUSPENSION'
+        ? t('Lift the suspension')
+        : r.payload.action === 'WITHDRAW_CANCELLATION'
+          ? t('Withdraw the scheduled cancellation')
+          : null;
   }
 }
 

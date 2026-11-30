@@ -437,8 +437,9 @@ incidents are warnings unless you choose otherwise) and its text, at most 300 ch
 Albanian – required – and, if you write them, Serbian and English. Readers whose language has no
 text of its own see the Albanian one.
 
-Notices show at the top of every page for everyone who is signed in, and on the sign-in, help and
-legal pages for those who are not: an incident first, then maintenance under way, then
+Notices show at the top of every page for everyone who is signed in, and on the sign-in, help,
+legal, open data and account activation pages for those who are not: an incident first, then
+maintenance under way, then
 information, then maintenance planned for the next 7 days (_Planned maintenance from … to …_).
 Open sessions pick up a new notice within a few minutes (or when the window gets focus); each
 appears at its start and disappears at its end without a reload, and notices are never printed.
@@ -446,11 +447,15 @@ A notice never stops anyone from signing in or working.
 
 **Also tell the directors and the Ministry by e-mail** sends an important notification – in the
 app, by e-mail, and by SMS to those who asked for important ones – to every active director and
-Ministry account, in each person's language, with the notice's text in that language. The
-e-mail's title carries the text (shortened when it is long); the whole text is in the app. For a
-maintenance window they get a **reminder an hour before it starts**, once. A window published less
-than an hour before its start gets no separate reminder (the announcement is it), and a withdrawn
-one gets none. The reminders are a background job (**Maintenance reminders**, every minute).
+Ministry account that has been activated (an invitation not taken up yet is not told), in each
+person's language, with the notice's text in that language. The e-mail's title carries the text
+(shortened when it is long); the whole text is in the app. For a maintenance window they get a
+**reminder an hour before it starts**, once. A window published less than 75 minutes before its
+start gets no separate reminder: the announcement is it, so nobody gets the same e-mail and SMS
+twice a few minutes apart (one published 80 minutes ahead is reminded 20 minutes later). A
+withdrawn window gets none, nor does one that has already started. The reminders are a background
+job (**Maintenance reminders**, every minute); with several API instances each reminder still goes
+out once.
 
 A published notice is never edited: what users were told stays on record. To correct one,
 **withdraw** it – it disappears at once – and publish a new one. The page lists what is showing
@@ -471,8 +476,15 @@ with the new end) before the old one ends; if it finished early, withdraw it.
 
 The web app is published on its own (GitHub Pages), so it still opens while the API is down: the
 sign-in page then says **The service is unavailable**, with your message and its time when you
-have published one, and that facilities follow their downtime procedures meanwhile. The message
-comes from `deploy/status.json` in the repository, published with the web app as `status.json`:
+have published one, and that facilities follow their downtime procedures meanwhile. It says so
+when the API gives no answer – the connection is refused, or nothing comes back within about 10
+seconds (a hung API or database behind the proxy) – when a gateway answers in its place (502, 503,
+504), and when the API answers the sign-in page's own requests with a server error (500: it
+cannot reach its database, for one). The form never waits longer than that; an ordinary error (a
+wrong password, a passkey the browser refused) is shown as itself. While the message shows, the
+sign-in page leaves out the notices it had fetched before (they may have ended or been withdrawn
+since), and **Try again** asks the API again and reads `status.json` again. The message comes from
+`deploy/status.json` in the repository, published with the web app as `status.json`:
 
 ```json
 {
@@ -483,11 +495,19 @@ comes from `deploy/status.json` in the repository, published with the web app as
 
 `message` is plain text on one line (at most 500 characters), one text per language
 (`{"sq": "…", "sr": "…", "en": "…"}`, Albanian where one is missing) or `null`; `updatedAt` is the
-time to show, or `null`. Anything else stops the build. To publish it, commit the file (the web app
-is published again), or run the **Pacient frontend** workflow by hand (Actions › Pacient frontend ›
-Run workflow) with **status_message**: it takes precedence over the file and carries the time of
-the run. The file is public – nothing secret, nothing about a patient – and the app reads it only
-from its own address. Set `message` back to `null` when the service is back: it is shown only
+time to show, with its offset from UTC (`+01:00` in winter, `+02:00` in summer, or `Z`), or `null`.
+A time without an offset, and anything else, stops the build: the build machine would read it in
+its own zone (UTC) and show it an hour or two off. The published `status.json` carries the time in
+UTC (`…Z`), and the sign-in page shows it in local time. To publish it, commit the file (the web
+app is published again), or run the **Pacient frontend** workflow by hand (Actions › Pacient
+frontend › Run workflow) with **status_message**: it takes precedence over the file and carries
+the time of the run. A message given by hand lasts only **until the next automatic publish**:
+any later push that touches the web app or the deploy files (`apps/web`, `package*.json`,
+`deploy/status.json`, `deploy/prepare-pages.mjs`, the workflow) publishes again from
+`deploy/status.json`, without the message. For a message that has to stay up – an outage of more
+than a few minutes – commit it to `deploy/status.json` (or run the workflow by hand again after
+each push). The file is public – nothing secret, nothing about a patient – and the app reads it
+only from its own address. Set `message` back to `null` when the service is back: it is shown only
 while the API cannot be reached, but it stays in the public file. Where the web app is served
 together with the API (the VPS image), there is no `status.json` and the sign-in page says only
 that the service is unavailable.

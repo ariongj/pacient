@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { and, eq, inArray, like, sql } from 'drizzle-orm';
+import { and, eq, inArray, isNotNull, like, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { db } from '../src/db/client.js';
 import { auditLogs, emailOutbox, notifications, platformNotices, users } from '../src/db/schema.js';
@@ -31,6 +31,8 @@ let srDirector: Person;
 let enMinistry: Person;
 let quietDirector: Person;
 let disabledDirector: Person;
+/** Invited, never activated: no password yet. */
+let invitedDirector: Person;
 
 const asAdmin = () => bearer(admin.token);
 const publish = (body: Record<string, unknown>, token = admin.token) =>
@@ -83,6 +85,7 @@ beforeAll(async () => {
   enMinistry = await createUser('MINISTRY', null, { locale: 'en' });
   quietDirector = await createUser('DIRECTOR', w.facility.id, { emailNotifications: 'OFF' });
   disabledDirector = await createUser('DIRECTOR', w.facility.id, { isActive: false });
+  invitedDirector = await createUser('DIRECTOR', w.facility.id, { passwordHash: null });
 });
 
 afterAll(async () => {
@@ -445,7 +448,7 @@ describe('what everyone sees (GET /platform/info)', () => {
 });
 
 describe('telling directors and the Ministry by e-mail', () => {
-  it('sends one important notification to every active director and Ministry account, in their language', async () => {
+  it('sends one important notification to every activated, active director and Ministry account, in their language', async () => {
     const res = await publish({
       kind: 'MAINTENANCE',
       textSq: `${tag} Pacient nuk do të jetë në dispozicion.`,
@@ -458,7 +461,13 @@ describe('telling directors and the Ministry by e-mail', () => {
     const [expected] = await db
       .select({ n: sql<number>`count(*)::int` })
       .from(users)
-      .where(and(inArray(users.role, ['DIRECTOR', 'MINISTRY']), eq(users.isActive, true)));
+      .where(
+        and(
+          inArray(users.role, ['DIRECTOR', 'MINISTRY']),
+          eq(users.isActive, true),
+          isNotNull(users.passwordHash),
+        ),
+      );
     expect(res.body.recipients).toBe(expected!.n);
 
     const [sqNote] = await notificationsOf(sqDirector.id);
@@ -493,7 +502,9 @@ describe('telling directors and the Ministry by e-mail', () => {
       );
     expect(mails.map((m) => m.userId)).toEqual([sqDirector.id]);
     expect(await notificationsOf(quietDirector.id)).toHaveLength(1);
-    for (const u of [disabledDirector, w.users.doctor, w.users.nurse]) {
+    // An invitation not taken up yet is not an account anyone reads: like the operator's own
+    // notifications, only activated accounts are told.
+    for (const u of [disabledDirector, invitedDirector, w.users.doctor, w.users.nurse]) {
       expect(await notificationsOf(u.id)).toHaveLength(0);
     }
     expect(await notificationsOf(admin.id)).toHaveLength(0);
@@ -548,7 +559,7 @@ describe('the reminder an hour before a maintenance window', () => {
         (n) => n.title.startsWith('Podsetnik') && n.title.includes(`${tag} kujtesa`),
       ),
     ).toHaveLength(1);
-    for (const u of [disabledDirector, w.users.doctor]) {
+    for (const u of [disabledDirector, invitedDirector, w.users.doctor]) {
       expect(await notificationsOf(u.id)).toHaveLength(0);
     }
     const [row] = await db
@@ -562,7 +573,7 @@ describe('the reminder an hour before a maintenance window', () => {
     expect(await remindersOf(sqDirector.id, `${tag} kujtesa`)).toHaveLength(1);
   });
 
-  it('is not sent for a withdrawn window, one without e-mail, or one that has started', async () => {
+  it('is not sent for a withdrawn window or one without e-mail, even within the hour before', async () => {
     const withdrawn = await publish({
       kind: 'MAINTENANCE',
       textSq: `${tag} e tërhequr`,
@@ -575,6 +586,19 @@ describe('the reminder an hour before a maintenance window', () => {
       textSq: `${tag} pa e-mail`,
       startsAt: iso(2 * HOUR),
     });
+    // Inside the hour before both starts: only the withdrawal and the missing e-mail stop it.
+    await runNoticeReminders(new Date(Date.now() + HOUR + 5 * MIN));
+    for (const text of ['e tërhequr', 'pa e-mail']) {
+      expect(await remindersOf(sqDirector.id, `${tag} ${text}`)).toHaveLength(0);
+    }
+    const rows = await db
+      .select()
+      .from(platformNotices)
+      .where(inArray(platformNotices.id, [withdrawn.body.id, silent.body.id]));
+    expect(rows.every((r) => r.reminderSentAt === null)).toBe(true);
+  });
+
+  it('is not sent for a window that has started: it would come too late', async () => {
     const started = await publish({
       kind: 'MAINTENANCE',
       textSq: `${tag} ka filluar`,
@@ -583,14 +607,73 @@ describe('the reminder an hour before a maintenance window', () => {
       notifyByEmail: true,
     });
     await runNoticeReminders(new Date(Date.now() + 2 * HOUR + 5 * MIN));
-    for (const text of ['e tërhequr', 'pa e-mail', 'ka filluar']) {
-      expect(await remindersOf(sqDirector.id, `${tag} ${text}`)).toHaveLength(0);
-    }
-    const rows = await db
+    expect(await remindersOf(sqDirector.id, `${tag} ka filluar`)).toHaveLength(0);
+    const [row] = await db
       .select()
       .from(platformNotices)
-      .where(inArray(platformNotices.id, [withdrawn.body.id, silent.body.id, started.body.id]));
-    expect(rows.every((r) => r.reminderSentAt === null)).toBe(true);
+      .where(eq(platformNotices.id, started.body.id));
+    expect(row!.reminderSentAt).toBeNull();
+  });
+
+  it('goes out once when several API instances run the reminders at the same moment', async () => {
+    const res = await publish({
+      kind: 'MAINTENANCE',
+      textSq: `${tag} paralel`,
+      startsAt: iso(2 * HOUR),
+      notifyByEmail: true,
+    });
+    const at = new Date(Date.now() + HOUR + 5 * MIN);
+    await Promise.all([runNoticeReminders(at), runNoticeReminders(at), runNoticeReminders(at)]);
+    expect(await remindersOf(sqDirector.id, `${tag} paralel`)).toHaveLength(1);
+    expect(
+      (await notificationsOf(srDirector.id)).filter(
+        (n) => n.title.startsWith('Podsetnik') && n.title.includes(`${tag} paralel`),
+      ),
+    ).toHaveLength(1);
+    const [row] = await db
+      .select()
+      .from(platformNotices)
+      .where(eq(platformNotices.id, res.body.id));
+    expect(row!.reminderSentAt).toEqual(at);
+  });
+
+  it('is not sent while a withdrawal holds the window, nor after it', async () => {
+    const res = await publish({
+      kind: 'MAINTENANCE',
+      textSq: `${tag} tërhiqet tani`,
+      startsAt: iso(2 * HOUR),
+      notifyByEmail: true,
+    });
+    const at = new Date(Date.now() + HOUR + 5 * MIN);
+    // A withdrawal under way holds the row as POST /withdraw does: a reminder run meanwhile
+    // passes it by without waiting, and once it is withdrawn there is nothing left to send.
+    await db.transaction(async (tx) => {
+      await tx.execute(sql`SELECT id FROM ${platformNotices} WHERE id = ${res.body.id} FOR UPDATE`);
+      await tx
+        .update(platformNotices)
+        .set({ withdrawnAt: new Date(), withdrawnById: admin.id })
+        .where(eq(platformNotices.id, res.body.id));
+      await runNoticeReminders(at);
+      expect(await remindersOf(sqDirector.id, `${tag} tërhiqet tani`)).toHaveLength(0);
+    });
+    await runNoticeReminders(at);
+    expect(await remindersOf(sqDirector.id, `${tag} tërhiqet tani`)).toHaveLength(0);
+  });
+
+  it('sends at most one reminder when a withdrawal races it, and none after the withdrawal', async () => {
+    const res = await publish({
+      kind: 'MAINTENANCE',
+      textSq: `${tag} gara`,
+      startsAt: iso(2 * HOUR),
+      notifyByEmail: true,
+    });
+    const at = new Date(Date.now() + HOUR + 5 * MIN);
+    const [withdrawal] = await Promise.all([withdraw(res.body.id), runNoticeReminders(at)]);
+    expect(withdrawal.status).toBe(200);
+    const raced = (await remindersOf(sqDirector.id, `${tag} gara`)).length;
+    expect(raced).toBeLessThanOrEqual(1);
+    await runNoticeReminders(new Date(at.getTime() + MIN));
+    expect(await remindersOf(sqDirector.id, `${tag} gara`)).toHaveLength(raced);
   });
 
   it('is the announcement itself for a window that starts within the hour', async () => {
@@ -608,6 +691,37 @@ describe('the reminder an hour before a maintenance window', () => {
       n.title.includes(`${tag} së shpejti`),
     );
     expect(announcements).toHaveLength(1);
+  });
+
+  it('is the announcement itself for a window published just over an hour ahead', async () => {
+    // A reminder a few minutes after the announcement would only repeat it: up to 75 minutes
+    // before the start, the announcement counts as the reminder.
+    const res = await publish({
+      kind: 'MAINTENANCE',
+      textSq: `${tag} pas 65 minutash`,
+      startsAt: iso(65 * MIN),
+      endsAt: iso(125 * MIN),
+      notifyByEmail: true,
+    });
+    expect(res.body.reminderSentAt).not.toBeNull();
+    await runNoticeReminders(new Date(Date.now() + 6 * MIN));
+    expect(await remindersOf(sqDirector.id, `${tag} pas 65 minutash`)).toHaveLength(0);
+    expect(
+      (await notificationsOf(sqDirector.id)).filter((n) =>
+        n.title.includes(`${tag} pas 65 minutash`),
+      ),
+    ).toHaveLength(1);
+
+    // Further ahead, the reminder still follows, a quarter of an hour or more after it.
+    const later = await publish({
+      kind: 'MAINTENANCE',
+      textSq: `${tag} pas 80 minutash`,
+      startsAt: iso(80 * MIN),
+      notifyByEmail: true,
+    });
+    expect(later.body.reminderSentAt).toBeNull();
+    await runNoticeReminders(new Date(Date.now() + 25 * MIN));
+    expect(await remindersOf(sqDirector.id, `${tag} pas 80 minutash`)).toHaveLength(1);
   });
 
   it('reports counts only', async () => {

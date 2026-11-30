@@ -1,5 +1,5 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { api, ApiError } from './client';
+import { api, ApiError, SIGN_IN_TIMEOUT_MS } from './client';
 import type { Role } from './types';
 import { getLocale, intlLocale } from '../i18n';
 
@@ -245,7 +245,10 @@ export function usePlatformInfo() {
   const locale = getLocale();
   return useQuery({
     queryKey: [...PLATFORM_KEY, 'info', locale],
-    queryFn: () => api<PlatformInfo>('/platform/info', { query: { locale } }),
+    // Bounded: on the sign-in page a request that never ends would never say that the service
+    // is unavailable (pages/shared/LoginPage.tsx).
+    queryFn: () =>
+      api<PlatformInfo>('/platform/info', { query: { locale }, timeoutMs: SIGN_IN_TIMEOUT_MS }),
     staleTime: 60_000,
     refetchInterval: 5 * 60_000,
     refetchOnWindowFocus: true,

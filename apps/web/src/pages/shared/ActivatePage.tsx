@@ -2,6 +2,7 @@ import { t } from '../../i18n';
 import { useState, type FormEvent } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { api } from '../../api/client';
+import { PlatformNotice } from '../../components/PlatformNotice';
 import { Alert, Button, ErrorAlert, TextField } from '../../components/ui';
 
 /** Invited users choose their own password; administrators never know it. */
@@ -35,6 +36,8 @@ export function ActivatePage() {
   return (
     <div className="auth-page">
       <main className="auth-card" id="main">
+        {/* An incident or planned maintenance concerns someone activating an account too. */}
+        <PlatformNotice />
         <h1>{t('Activate your account')}</h1>
         {!token && <Alert tone="danger" title={t('This activation link is incomplete.')} />}
         {done ? (

@@ -15,6 +15,7 @@ import {
   setAccessToken,
   setActingFor,
   setSessionExpiredHandler,
+  SIGN_IN_TIMEOUT_MS,
 } from '../api/client';
 import type { Dependant, Profile } from '../api/types';
 import { writeLastInput } from './adminIdle';
@@ -110,7 +111,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
    */
   const loadProfile = useCallback(async () => {
     setActingFor(null);
-    const me = await api<Profile>('/auth/me');
+    const me = await api<Profile>('/auth/me', { timeoutMs: SIGN_IN_TIMEOUT_MS });
     if (me.role === 'ADMIN') writeLastInput(Date.now());
     await loadDependants(me);
     setUser(me);
@@ -162,9 +163,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const login = useCallback(
     async (email: string, password: string) => {
+      // Bounded, so a hung API ends in "The service is unavailable" (LoginPage), not in a form
+      // that waits for ever.
       const res = await api<{ accessToken?: string; mfaRequired?: boolean; mfaToken?: string }>(
         '/auth/login',
-        { method: 'POST', body: { email, password } },
+        { method: 'POST', body: { email, password }, timeoutMs: SIGN_IN_TIMEOUT_MS },
       );
       if (res.mfaRequired && res.mfaToken) return { mfaToken: res.mfaToken };
       setAccessToken(res.accessToken!);
@@ -178,6 +181,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       const { accessToken } = await api<{ accessToken: string }>('/auth/mfa/verify', {
         method: 'POST',
         body: { mfaToken, ...input },
+        timeoutMs: SIGN_IN_TIMEOUT_MS,
       });
       setAccessToken(accessToken);
       return loadProfile();

@@ -23,6 +23,22 @@ export class ApiError extends Error {
   }
 }
 
+/**
+ * A request that got no answer from the server at all: the network or DNS failed, the connection
+ * was refused or dropped, or the request ran out of time (timeoutMs). Only this, and a gateway's
+ * answer in the API's place, says that the API cannot be reached (api/notices.ts) – an error from
+ * anything else on the page, such as a passkey the browser refused, never does.
+ */
+export class NetworkError extends Error {}
+
+/**
+ * How long a request on the way to signing in may take (the operator details and notices, the
+ * password, the code, the passkey): a host that takes the connection but never answers – a hung
+ * API behind the proxy, a stuck database – must end in "The service is unavailable", not in a form
+ * that waits for ever.
+ */
+export const SIGN_IN_TIMEOUT_MS = 10_000;
+
 let accessToken: string | null = null;
 /** When a guardian acts for a child, every request carries the child's patient id. */
 let actingFor: string | null = null;
@@ -162,11 +178,15 @@ export interface RequestOptions {
   timeoutMs?: number;
 }
 
-/** A request that ran out of time fails like an unreachable server (a plain Error). */
-function timedOut(err: unknown): unknown {
-  return err instanceof DOMException && err.name === 'TimeoutError'
-    ? new Error(t('The server did not answer in time.'))
-    : err;
+/**
+ * A request that ran out of time, or that fetch could not send or complete (it rejects with a
+ * TypeError then), fails as a NetworkError: the server did not answer.
+ */
+function noAnswer(err: unknown): unknown {
+  if (err instanceof DOMException && err.name === 'TimeoutError') {
+    return new NetworkError(t('The server did not answer in time.'));
+  }
+  return err instanceof TypeError ? new NetworkError(err.message) : err;
 }
 
 function buildUrl(path: string, query?: Query) {
@@ -181,9 +201,9 @@ function buildUrl(path: string, query?: Query) {
 /** Settles like `promise`, or fails like a timed-out request once `signal` aborts first. */
 function withinDeadline<T>(promise: Promise<T>, signal?: AbortSignal): Promise<T> {
   if (!signal) return promise;
-  if (signal.aborted) return Promise.reject(timedOut(signal.reason));
+  if (signal.aborted) return Promise.reject(noAnswer(signal.reason));
   return new Promise<T>((resolve, reject) => {
-    const onAbort = () => reject(timedOut(signal.reason));
+    const onAbort = () => reject(noAnswer(signal.reason));
     signal.addEventListener('abort', onAbort, { once: true });
     promise.then(
       (value) => {
@@ -215,7 +235,7 @@ async function send(
     body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
     signal,
   }).catch((err: unknown) => {
-    throw timedOut(err);
+    throw noAnswer(err);
   });
 }
 
@@ -271,7 +291,7 @@ export async function api<T>(path: string, opts: RequestOptions = {}): Promise<T
   try {
     return (await res.json()) as T;
   } catch (err) {
-    throw timedOut(err);
+    throw noAnswer(err);
   }
 }
 

@@ -4,7 +4,7 @@ import {
   startAuthentication,
   startRegistration,
 } from '@simplewebauthn/browser';
-import { api, setAccessToken } from './client';
+import { api, setAccessToken, SIGN_IN_TIMEOUT_MS } from './client';
 
 /** Passkeys, sessions and sign-in history (see apps/api/src/modules/security). */
 export interface Passkey {
@@ -77,9 +77,12 @@ type AuthOptions = Parameters<typeof startAuthentication>[0]['optionsJSON'];
  * caller reloads the profile.
  */
 export async function signInWithPasskey(opts: { autofill?: boolean } = {}) {
+  // Bounded like every request on the way to signing in (SIGN_IN_TIMEOUT_MS); the wait for the
+  // person to choose a passkey in between is not.
   const optionsJSON = await api<AuthOptions>('/auth/security/passkeys/login/options', {
     method: 'POST',
     body: {},
+    timeoutMs: SIGN_IN_TIMEOUT_MS,
   });
   const response = await startAuthentication({
     optionsJSON,
@@ -88,6 +91,7 @@ export async function signInWithPasskey(opts: { autofill?: boolean } = {}) {
   const { accessToken } = await api<{ accessToken: string }>('/auth/security/passkeys/login', {
     method: 'POST',
     body: { response },
+    timeoutMs: SIGN_IN_TIMEOUT_MS,
   });
   setAccessToken(accessToken);
 }
@@ -98,6 +102,7 @@ export async function passkeyMfaOptions(mfaToken: string): Promise<AuthOptions |
     return await api<AuthOptions>('/auth/security/passkeys/mfa/options', {
       method: 'POST',
       body: { mfaToken },
+      timeoutMs: SIGN_IN_TIMEOUT_MS,
     });
   } catch {
     return null;
@@ -110,6 +115,7 @@ export async function completeMfaWithPasskey(mfaToken: string, optionsJSON: Auth
   const { accessToken } = await api<{ accessToken: string }>('/auth/security/passkeys/mfa', {
     method: 'POST',
     body: { mfaToken, response },
+    timeoutMs: SIGN_IN_TIMEOUT_MS,
   });
   setAccessToken(accessToken);
 }

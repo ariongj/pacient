@@ -23,6 +23,7 @@ import {
 import { formatDate, formatDateTime, formatNumber } from '../../format';
 import { t, useLocale } from '../../i18n';
 import { LanguageSwitcher } from '../../i18n/LanguageSwitcher';
+import { PlatformNotice } from '../../components/PlatformNotice';
 
 /** Column shown as bars under the table, per dataset (none for the facilities directory). */
 const CHART_COLUMN: Record<string, string> = {
@@ -78,6 +79,8 @@ export function OpenDataPage() {
         <LanguageSwitcher />
       </header>
       <main id="main" tabIndex={-1} style={{ margin: '0 auto' }}>
+        {/* The operator's notices reach the public pages too (an incident, planned maintenance). */}
+        <PlatformNotice />
         <div className="page-header">
           <div>
             <h1>{t('Open health data')}</h1>

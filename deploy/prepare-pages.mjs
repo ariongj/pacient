@@ -48,6 +48,13 @@ async function inspect(dir) {
 const STATUS_MAX = 500;
 const STATUS_LOCALES = ['sq', 'sr', 'en'];
 
+/**
+ * A date and time with its offset from UTC: `2026-11-29T12:30:00+01:00` or `…Z`. A time without
+ * one would be read in the build machine's zone (UTC on GitHub's runners), and readers in Kosovo
+ * would see it an hour or two off.
+ */
+const WITH_OFFSET = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})$/i;
+
 /** A control character (a line break, a tab, an escape): not part of a one-line message. */
 const hasControl = (s) => [...s].some((c) => c.charCodeAt(0) < 0x20 || c.charCodeAt(0) === 0x7f);
 
@@ -65,8 +72,9 @@ function statusText(value, where) {
  * The status of the service shown at sign-in while the API cannot be reached (the web app fetches
  * status.json from its own origin): the operator's message from deploy/status.json, or the one
  * given when the workflow is run by hand (PAGES_STATUS_MESSAGE), which then carries the time of
- * the build. Only a message – one text, or one per language (sq, sr, en) – and a time: anything
- * else in the file stops the build, so nothing more can be published through it.
+ * the build. Only a message – one text, or one per language (sq, sr, en) – and a time with its
+ * offset from UTC: anything else in the file stops the build, so nothing more can be published
+ * through it. The time is written in UTC (…Z), which the web app reads as such.
  */
 async function serviceStatus() {
   const input = process.env.PAGES_STATUS_MESSAGE;
@@ -109,9 +117,13 @@ async function serviceStatus() {
   const updatedAt = raw.updatedAt ?? null;
   if (
     updatedAt !== null &&
-    (typeof updatedAt !== 'string' || Number.isNaN(Date.parse(updatedAt)))
+    (typeof updatedAt !== 'string' ||
+      !WITH_OFFSET.test(updatedAt) ||
+      Number.isNaN(Date.parse(updatedAt)))
   ) {
-    throw new Error('deploy/status.json: "updatedAt" is a date and time (ISO 8601) or null');
+    throw new Error(
+      'deploy/status.json: "updatedAt" is a date and time with its offset from UTC (2026-11-29T12:30:00+01:00) or null',
+    );
   }
   return { message, updatedAt: updatedAt && new Date(updatedAt).toISOString() };
 }

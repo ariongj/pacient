@@ -9,10 +9,10 @@ import { parse, requestMeta, requireAuth } from '../../lib/http.js';
 import { paginated, PaginationSchema, toOffset } from '../../lib/pagination.js';
 import { audit, AuditAction } from '../audit/audit.service.js';
 import {
+  ANNOUNCEMENT_IS_REMINDER_MS,
   isCurrent,
   NOTICE_KINDS,
   NOTICE_TEXT_MAX,
-  REMINDER_BEFORE_MS,
   tellDirectorsAndMinistry,
   type NoticeRow,
 } from './notices.service.js';
@@ -145,16 +145,20 @@ const NoticeInput = z
     startsAt: When.optional(),
     /** Null or left out: shown until it is withdrawn. */
     endsAt: z.union([When, z.null()]).optional(),
-    /** Also tell every active director and the Ministry (for maintenance, again an hour before). */
+    /**
+     * Also tell every activated, active director and Ministry account (for maintenance, again an
+     * hour before).
+     */
     notifyByEmail: z.boolean().optional(),
   })
   .strict();
 
 /**
- * Publishes a notice, audited in the same transaction. With e-mail, every active director and
- * Ministry account is told in the same transaction too, so a notice is never published without
- * the message it promised (or the other way round). A maintenance window that starts within the
- * hour gets no separate reminder: the announcement is it (reminder_sent_at is set now).
+ * Publishes a notice, audited in the same transaction. With e-mail, every activated, active
+ * director and Ministry account is told in the same transaction too, so a notice is never
+ * published without the message it promised (or the other way round). A maintenance window that
+ * starts within 75 minutes gets no separate reminder: the announcement is it (reminder_sent_at is
+ * set now), so nobody gets the same message twice a few minutes apart.
  */
 noticesAdminRouter.post('/', async (req, res) => {
   const ctx = requireAuth(req);
@@ -176,7 +180,7 @@ noticesAdminRouter.post('/', async (req, res) => {
   const remindedAtPublish =
     notifyByEmail &&
     input.kind === 'MAINTENANCE' &&
-    startsAt.getTime() - now.getTime() <= REMINDER_BEFORE_MS;
+    startsAt.getTime() - now.getTime() <= ANNOUNCEMENT_IS_REMINDER_MS;
   const result = await db.transaction(async (tx) => {
     const [notice] = await tx
       .insert(platformNotices)

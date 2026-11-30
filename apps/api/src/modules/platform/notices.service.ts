@@ -1,4 +1,4 @@
-import { and, asc, eq, gt, inArray, isNull, lte, or, sql } from 'drizzle-orm';
+import { and, asc, eq, gt, inArray, isNotNull, isNull, lte, or, sql } from 'drizzle-orm';
 import { isTest } from '../../config/env.js';
 import { db, type Executor } from '../../db/client.js';
 import { platformNotices, users } from '../../db/schema.js';
@@ -9,8 +9,9 @@ import { notifyUsers } from '../notifications/notifications.service.js';
 
 /**
  * Notices and maintenance windows: which notices are active for a reader, and the reminder an
- * hour before a maintenance window starts – an important notification, translated for each active
- * DIRECTOR and MINISTRY user, sent once (reminder_sent_at) when the notice asks for e-mail. The
+ * hour before a maintenance window starts – an important notification, translated for each
+ * activated, active DIRECTOR and MINISTRY user, sent once (reminder_sent_at) when the notice asks
+ * for e-mail. The
  * worker records its runs as 'notice-reminders' (recordRun). Round 3, builder C2.
  *
  * A notice is information, never a lock: nothing here stops anyone from signing in or working
@@ -31,6 +32,13 @@ export const NOTICE_TEXT_MAX = 300;
 export const UPCOMING_MAINTENANCE_DAYS = 7;
 /** How long before a maintenance window starts the reminder goes out. */
 export const REMINDER_BEFORE_MS = 60 * 60_000;
+/**
+ * A maintenance window announced at most this long before its start gets no separate reminder:
+ * the announcement is it. The quarter of an hour beyond the reminder's hour keeps a window
+ * published, say, 65 minutes ahead from sending the announcement and then the reminder minutes
+ * apart – the same important e-mail and SMS twice to every director.
+ */
+export const ANNOUNCEMENT_IS_REMINDER_MS = REMINDER_BEFORE_MS + 15 * 60_000;
 const DAY_MS = 86_400_000;
 /** The longest notification title (notifications.title). */
 const TITLE_MAX = 200;
@@ -114,12 +122,22 @@ export async function publicNotices(
 
 /* ------------------------------------------------------------------ e-mail ------------------- */
 
-/** Who hears of a notice by e-mail: every active director and Ministry account. */
+/**
+ * Who hears of a notice by e-mail: every active director and Ministry account that has been
+ * activated (a password set). An invitation not taken up yet is nobody's inbox to fill – like the
+ * operator's own notifications (notifyOperator).
+ */
 async function recipients(executor: Executor) {
   return executor
     .select({ id: users.id, role: users.role, locale: users.locale })
     .from(users)
-    .where(and(inArray(users.role, ['DIRECTOR', 'MINISTRY']), eq(users.isActive, true)));
+    .where(
+      and(
+        inArray(users.role, ['DIRECTOR', 'MINISTRY']),
+        eq(users.isActive, true),
+        isNotNull(users.passwordHash),
+      ),
+    );
 }
 
 /**
@@ -161,7 +179,7 @@ function summaryFor(locale: Locale, template: string, text: string, vars: TrVars
 }
 
 /**
- * Tells every active director and Ministry account of a notice – an important notification
+ * Tells every activated, active director and Ministry account of a notice – an important notification
  * (in the app, by e-mail and, for those who asked for it, by SMS), in each recipient's language
  * with the notice's text in that language (Albanian when it was not written). Directors' copy of
  * a maintenance notice links to the downtime kit. Runs in the caller's transaction; returns how

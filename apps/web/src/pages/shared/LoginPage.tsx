@@ -24,7 +24,7 @@ import { IdleSignOutNotice } from '../../components/AdminIdleSignOut';
 import { PlatformNotice } from '../../components/PlatformNotice';
 import { ServiceUnavailable } from '../../components/ServiceUnavailable';
 import { usePlatformInfo } from '../../api/platform';
-import { isUnreachable } from '../../api/notices';
+import { isSignInUnavailable, isUnreachable } from '../../api/notices';
 
 const DEMO = import.meta.env.DEV
   ? [
@@ -40,9 +40,17 @@ const DEMO = import.meta.env.DEV
 
 /**
  * The frame of the sign-in and public pages: the brand, the language and the operator's notices
- * (an incident or planned maintenance concerns those not signed in too).
+ * (an incident or planned maintenance concerns those not signed in too). The sign-in page leaves
+ * the notices out (`notices={false}`) while the service cannot be reached: those on screen were
+ * fetched before and may have ended or been withdrawn since.
  */
-export function AuthCard({ children }: { children: React.ReactNode }) {
+export function AuthCard({
+  children,
+  notices = true,
+}: {
+  children: React.ReactNode;
+  notices?: boolean;
+}) {
   return (
     <div className="auth-page">
       <main className="auth-card" id="main">
@@ -55,7 +63,7 @@ export function AuthCard({ children }: { children: React.ReactNode }) {
             <LanguageSwitcher />
           </span>
         </div>
-        <PlatformNotice />
+        {notices && <PlatformNotice />}
         {children}
       </main>
     </div>
@@ -79,7 +87,13 @@ export function LoginPage() {
   const autofillStarted = useRef(false);
   // The operator details and notices: when even they cannot be fetched, the API is down.
   const info = usePlatformInfo();
-  const unreachable = isUnreachable(info.error) || isUnreachable(error);
+  /**
+   * A sign-in request found the service unavailable. Kept until "Try again" finds the API
+   * answering, or a later attempt fails for a reason of its own; never stored in `error`, so the
+   * form says it once, above, with the operator's status.
+   */
+  const [down, setDown] = useState(false);
+  const unavailable = isSignInUnavailable(info.error) || down;
 
   // Conditional UI: the browser offers saved passkeys in the email field's autofill.
   useEffect(() => {
@@ -114,6 +128,26 @@ export function LoginPage() {
     };
   }, [challenge]);
 
+  /**
+   * A sign-in step failed: either the service is unavailable (said above the form) or the step has
+   * an error of its own (said in the form). `unavailableIf` decides which: for a passkey, only
+   * when the API gave no answer – a passkey the browser or the server refused is the passkey's
+   * own error, never a reason to send clinicians to their downtime procedures.
+   */
+  function failed(err: unknown, unavailableIf: (e: unknown) => boolean) {
+    const isDown = unavailableIf(err);
+    setDown(isDown);
+    setError(isDown ? null : err);
+  }
+
+  /** "Try again": asks the API again; the message goes once it answers. */
+  function onRetry() {
+    setError(null);
+    void info.refetch().then((r) => {
+      if (!isSignInUnavailable(r.error)) setDown(false);
+    });
+  }
+
   async function onPasskey() {
     setPasskeyBusy(true);
     setError(null);
@@ -121,7 +155,7 @@ export function LoginPage() {
       await signInWithPasskey();
       goHome(await reloadProfile());
     } catch (err) {
-      if (!isPasskeyCancel(err)) setError(err);
+      if (!isPasskeyCancel(err)) failed(err, isUnreachable);
     } finally {
       setPasskeyBusy(false);
     }
@@ -135,7 +169,7 @@ export function LoginPage() {
       await completeMfaWithPasskey(challenge, mfaPasskey);
       goHome(await reloadProfile());
     } catch (err) {
-      if (!isPasskeyCancel(err)) setError(err);
+      if (!isPasskeyCancel(err)) failed(err, isUnreachable);
       // Challenges are single-use: fetch a fresh one for the next attempt.
       setMfaPasskey(await passkeyMfaOptions(challenge));
     } finally {
@@ -143,7 +177,22 @@ export function LoginPage() {
     }
   }
 
-  if (status === 'loading') return <Loading label={t('Restoring your session…')} />;
+  const unavailableAlert = unavailable && (
+    <ServiceUnavailable retrying={info.isFetching} onRetry={onRetry} />
+  );
+
+  if (status === 'loading') {
+    // Restoring a session waits for the refresh (up to 20 s): when the API is already known not
+    // to answer, that is said meanwhile.
+    return unavailable ? (
+      <AuthCard notices={false}>
+        <Loading label={t('Restoring your session…')} />
+        {unavailableAlert}
+      </AuthCard>
+    ) : (
+      <Loading label={t('Restoring your session…')} />
+    );
+  }
   if (user) {
     return (
       <Navigate to={needsMfaEnrollment(user) ? MFA_SETUP_PATH : HOME_BY_ROLE[user.role]} replace />
@@ -170,7 +219,7 @@ export function LoginPage() {
       if (isChallenge(result)) setChallenge(result.mfaToken);
       else goHome(result);
     } catch (err) {
-      setError(err);
+      failed(err, isSignInUnavailable);
       setPassword('');
     } finally {
       setBusy(false);
@@ -185,7 +234,7 @@ export function LoginPage() {
     try {
       goHome(await verifyMfa(challenge, useRecovery ? { recoveryCode: code } : { code }));
     } catch (err) {
-      setError(err);
+      failed(err, isSignInUnavailable);
       setCode('');
       if (
         (err as { status?: number }).status === 401 &&
@@ -200,8 +249,9 @@ export function LoginPage() {
 
   if (challenge) {
     return (
-      <AuthCard>
+      <AuthCard notices={!unavailable}>
         <h1>{t('Two-step sign-in')}</h1>
+        {unavailableAlert}
         {mfaPasskey && (
           <div className="stack" style={{ marginBottom: '1rem' }}>
             <Button onClick={onMfaPasskey} loading={passkeyBusy} className="btn-block">
@@ -266,7 +316,7 @@ export function LoginPage() {
   }
 
   return (
-    <AuthCard>
+    <AuthCard notices={!unavailable}>
       <h1>{t('Sign in')}</h1>
       <p className="muted">
         {t(
@@ -274,15 +324,7 @@ export function LoginPage() {
         )}
       </p>
       <IdleSignOutNotice />
-      {unreachable && (
-        <ServiceUnavailable
-          retrying={info.isFetching}
-          onRetry={() => {
-            setError(null);
-            void info.refetch();
-          }}
-        />
-      )}
+      {unavailableAlert}
       <form onSubmit={onPassword}>
         <TextField
           label={t('Email')}
@@ -302,8 +344,8 @@ export function LoginPage() {
           value={password}
           onChange={(e) => setPassword(e.target.value)}
         />
-        {/* An API that cannot be reached is explained above, with the operator's status. */}
-        {!isUnreachable(error) && <ErrorAlert error={error} />}
+        {/* A service that is unavailable is explained above, with the operator's status. */}
+        <ErrorAlert error={error} />
         <Button type="submit" loading={busy} className="btn-block">
           {t('Sign in')}
         </Button>

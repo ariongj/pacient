@@ -76,6 +76,13 @@ export const notices: Record<string, string> = {
   'It disappears at once for everyone, and no reminder is sent. A published notice cannot be changed: to correct it, withdraw it and publish a new one.':
     'Zhduket menjëherë për të gjithë dhe nuk dërgohet asnjë kujtesë. Një njoftim i publikuar nuk mund të ndryshohet: për ta korrigjuar, tërhiqeni dhe publikoni një të ri.',
 
+  // What the server answers on the Notices page (shown through ErrorAlert).
+  'Enter the text in Albanian': 'Shkruani tekstin në shqip',
+  'The end must be in the future': 'Mbarimi duhet të jetë në të ardhmen',
+  'Notice not found': 'Njoftimi nuk u gjet',
+  'This notice was already withdrawn': 'Ky njoftim është tërhequr tashmë',
+  'This notice has already ended': 'Ky njoftim ka mbaruar tashmë',
+
   // Retention categories of the operator's own records (Data protection › Retention).
   'IP address and browser recorded with acceptances of the terms, the privacy notice and the facility agreements (the acceptance itself remains as proof)':
     'Adresa IP dhe shfletuesi të regjistruar me pranimet e kushteve, të njoftimit të privatësisë dhe të marrëveshjeve të institucioneve (vetë pranimi mbetet si dëshmi)',

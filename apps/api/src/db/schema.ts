@@ -15,6 +15,7 @@ import {
   numeric,
   pgEnum,
   pgTable,
+  primaryKey,
   text,
   timestamp,
   uniqueIndex,
@@ -325,7 +326,11 @@ export const oneTimeTokens = pgTable(
     createdById: uuid('created_by_id').references(() => users.id, { onDelete: 'set null' }),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [uniqueIndex('one_time_tokens_hash_uq').on(t.tokenHash)],
+  (t) => [
+    uniqueIndex('one_time_tokens_hash_uq').on(t.tokenHash),
+    // Activation dates per account (readiness) and the per-account updates of invitations.
+    index('one_time_tokens_user_purpose_idx').on(t.userId, t.purpose),
+  ],
 );
 
 /* ------------------------------------------------------------------------------------------------
@@ -5496,6 +5501,8 @@ export const subscriptionChangeStatusEnum = pgEnum('subscription_change_status',
   'APPROVED',
   'DECLINED',
   'WITHDRAWN',
+  /** Closed by the system: the subscription it was asked for ended, restarted or is ending. */
+  'CLOSED',
 ]);
 
 /** What a director asks to change; only the fields of its kind are set. */
@@ -5546,14 +5553,15 @@ export const subscriptionChangeRequests = pgTable(
     index('subscription_change_requests_status_idx').on(t.status, t.createdAt),
     index('subscription_change_requests_facility_idx').on(t.facilityId, t.createdAt),
     check('subscription_change_requests_payload_ck', sql`jsonb_typeof(${t.payload}) = 'object'`),
-    // Decided exactly when it is no longer pending, always by someone; a decision note only then.
+    // Decided exactly when it is no longer pending, by someone (by the system only when CLOSED);
+    // a decision note only then.
     check(
       'subscription_change_requests_decision_ck',
-      sql`(${t.status} = 'PENDING') = (${t.decidedAt} IS NULL) AND (${t.decidedAt} IS NULL) = (${t.decidedById} IS NULL) AND (${t.decidedAt} IS NOT NULL OR ${t.decisionNote} IS NULL)`,
+      sql`(${t.status} = 'PENDING') = (${t.decidedAt} IS NULL) AND (${t.decidedById} IS NULL OR ${t.decidedAt} IS NOT NULL) AND (${t.decidedAt} IS NULL OR ${t.decidedById} IS NOT NULL OR ${t.status}::text = 'CLOSED') AND (${t.decidedAt} IS NOT NULL OR ${t.decisionNote} IS NULL)`,
     ),
     check(
       'subscription_change_requests_declined_ck',
-      sql`${t.status} <> 'DECLINED' OR length(trim(coalesce(${t.decisionNote}, ''))) > 0`,
+      sql`${t.status}::text NOT IN ('DECLINED', 'CLOSED') OR length(trim(coalesce(${t.decisionNote}, ''))) > 0`,
     ),
   ],
 );
@@ -5689,4 +5697,23 @@ export const facilityOffboardings = pgTable(
       sql`(${t.status} <> 'SCHEDULED' OR ${t.agreedEndAt} IS NOT NULL) AND (${t.status} = 'CLOSED') = (${t.closedAt} IS NOT NULL) AND (${t.closedAt} IS NULL) = (${t.closedById} IS NULL) AND (${t.status} <> 'CLOSED' OR (${t.agreedEndAt} IS NOT NULL AND ${t.directorConfirmedAt} IS NOT NULL))`,
     ),
   ],
+);
+
+/**
+ * The patients in the current export of an offboarding (ids only), for the export entry in each
+ * patient's access log when the file is downloaded. Kept in the database rather than next to the
+ * file, so the file clean-up can never separate the two; replaced with each new export and
+ * deleted with the file.
+ */
+export const facilityOffboardingExportPatients = pgTable(
+  'facility_offboarding_export_patients',
+  {
+    offboardingId: uuid('offboarding_id')
+      .notNull()
+      .references(() => facilityOffboardings.id, { onDelete: 'cascade' }),
+    patientId: uuid('patient_id')
+      .notNull()
+      .references(() => patients.id, { onDelete: 'restrict' }),
+  },
+  (t) => [primaryKey({ columns: [t.offboardingId, t.patientId] })],
 );

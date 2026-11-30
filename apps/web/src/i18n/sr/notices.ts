@@ -70,7 +70,7 @@ export const notices: Record<string, string> = {
   'Reminder sent on {date}': 'Podsetnik poslat {date}',
   'Past notices': 'Prethodna obaveštenja',
   'No past notices yet': 'Još nema prethodnih obaveštenja',
-  'Withdrawn by {name} on {date}': 'Povučeno: {name}, {date}',
+  'Withdrawn by {name} on {date}': 'Povukao/la {name}, {date}',
   'Withdraw this notice?': 'Povući ovo obaveštenje?',
   'It disappears at once for everyone, and no reminder is sent. A published notice cannot be changed: to correct it, withdraw it and publish a new one.':
     'Odmah nestaje za sve i nijedan podsetnik se ne šalje. Objavljeno obaveštenje ne može da se menja: da biste ga ispravili, povucite ga i objavite novo.',

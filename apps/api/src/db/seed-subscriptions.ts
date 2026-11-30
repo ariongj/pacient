@@ -7,20 +7,24 @@
  *  - Pejë (FMC-PE): trial of "Family practice" that ends in five days (reminder already sent).
  *  - Poliklinika Dardania (PRIV-DRD, a private clinic added here): "Clinic", yearly, paid.
  *  - Gjilan (FMC-GJ): no subscription – a public facility.
+ *  - Change requests from directors: Prizren asks for more staff accounts (waiting for the
+ *    operator); QKUK asked for yearly billing and was declined with the operator's reason.
  *
  * Runs once: skipped when plans exist (also against an already seeded database). Uses the
  * operator settings present at the time for VAT, payment terms and the issuer on invoices, so
  * it should run after the platform settings are seeded.
  */
-import { eq } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import { db, type Executor } from './client.js';
 import {
   facilities,
   facilityBillingProfiles,
   invoicePayments,
   invoices,
+  subscriptionChangeRequests,
   subscriptionPlans,
   subscriptions,
+  users,
   type facilityTypeEnum,
 } from './schema.js';
 import { ensureDefaultChannels } from '../modules/channels/channels.routes.js';
@@ -439,6 +443,52 @@ export async function seedSubscriptions(opts: { adminId: string }) {
         reference: 'PD-2026-001',
         byAdmin: true,
       });
+    }
+
+    // Change requests from directors, as a director sends them from the subscription page.
+    const directorOf = async (facilityId: string) =>
+      (
+        await tx
+          .select({ id: users.id })
+          .from(users)
+          .where(and(eq(users.facilityId, facilityId), eq(users.role, 'DIRECTOR')))
+          .limit(1)
+      )[0];
+    const subscriptionOf = async (facilityId: string) =>
+      (await tx.select().from(subscriptions).where(eq(subscriptions.facilityId, facilityId)))[0];
+    if (prizren) {
+      const [director, s] = [await directorOf(prizren.id), await subscriptionOf(prizren.id)];
+      if (director && s) {
+        await tx.insert(subscriptionChangeRequests).values({
+          facilityId: prizren.id,
+          subscriptionId: s.id,
+          requestedById: director.id,
+          kind: 'SEATS',
+          payload: { seats: 50 },
+          note: 'The new paediatric ward opens next month; we need ten more staff accounts.',
+          createdAt: new Date(now.getTime() - 2 * DAY),
+        });
+      }
+    }
+    if (ucc) {
+      const [director, s] = [await directorOf(ucc.id), await subscriptionOf(ucc.id)];
+      if (director && s) {
+        const asked = new Date(now.getTime() - 20 * DAY);
+        await tx.insert(subscriptionChangeRequests).values({
+          facilityId: ucc.id,
+          subscriptionId: s.id,
+          requestedById: director.id,
+          kind: 'CYCLE',
+          payload: { cycle: 'YEARLY' },
+          note: 'We would prefer one invoice a year.',
+          status: 'DECLINED',
+          decidedById: admin.userId,
+          decidedAt: new Date(asked.getTime() + DAY),
+          decisionNote:
+            'Yearly billing starts with the budget year: please ask again in December for January.',
+          createdAt: asked,
+        });
+      }
     }
 
     // Invoices in the order they were issued, so the numbers follow the dates.

@@ -356,6 +356,39 @@ describe('a request from a facility', () => {
     expect((await answer(id, { body: 'See 1234567890' })).status).toBe(400);
   });
 
+  it('opens a resolved request again when the operator answers it, or resolves it again from now', async () => {
+    const res = await create(w.tokens.director, { ...REQUEST, subject: 'Answered once resolved' });
+    const rid = res.body.id as string;
+    const resolvedLongAgo = async () => {
+      expect((await setStatus(rid, 'RESOLVED')).status).toBe(200);
+      await db
+        .update(operatorRequests)
+        .set({ resolvedAt: new Date(Date.now() - 30 * 86_400_000) })
+        .where(eq(operatorRequests.id, rid));
+    };
+    const changes = async () =>
+      (await auditsOf(rid, AuditAction.OPERATOR_REQUEST_STATUS_CHANGED)).map((a) => a.metadata);
+
+    // "As it is" on a resolved request: the answer leaves it waiting for the facility.
+    await resolvedLongAgo();
+    const waiting = await answer(rid, { body: 'One more detail after all.' });
+    expect(waiting.status).toBe(201);
+    expect(waiting.body).toMatchObject({ status: 'WAITING_CUSTOMER', resolvedAt: null });
+    expect(await changes()).toContainEqual(
+      expect.objectContaining({ from: 'RESOLVED', to: 'WAITING_CUSTOMER', cause: 'message' }),
+    );
+
+    // An answer that resolves it: resolved again, from the answer, and audited as such.
+    await resolvedLongAgo();
+    const again = await answer(rid, { body: 'Corrected, closing again.', status: 'RESOLVED' });
+    expect(again.status).toBe(201);
+    expect(again.body.status).toBe('RESOLVED');
+    expect(Date.now() - new Date(again.body.resolvedAt).getTime()).toBeLessThan(60_000);
+    expect(await changes()).toContainEqual(
+      expect.objectContaining({ from: 'RESOLVED', to: 'RESOLVED', cause: 'message' }),
+    );
+  });
+
   it('keeps the conversation append-only and the status consistent in the database', async () => {
     await expect(
       db.execute(

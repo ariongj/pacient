@@ -412,6 +412,8 @@ export const ACTION_LABELS: Record<string, string> = {
   'platform.notice_published': 'Notice published',
   'platform.notice_withdrawn': 'Notice withdrawn',
   'privacy.acceptance_network_minimised': 'IP addresses and browsers removed from old acceptances',
+  'privacy.operator_requests_minimised':
+    'Subjects and messages removed from old requests to the operator',
   'facility.offboarding_requested': 'End of service requested',
   'facility.offboarding_scheduled': 'End of service scheduled',
   'facility.offboarding_export_started': 'Facility export started',

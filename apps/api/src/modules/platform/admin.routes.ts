@@ -123,12 +123,16 @@ const CATEGORY_FILTERS: Record<AuditCategory, SQL> = {
   )!,
   // Acceptances by users (legal.accepted) are not administrative actions: see /legal/acceptances.
   // platform.% includes the test e-mail, operator alerts raised and resolved, and notices
-  // published and withdrawn. The retention job removing the network data of old acceptances is
-  // listed with them (counts only): it concerns the operator's own records.
+  // published and withdrawn. The retention job removing the network data of old acceptances and
+  // the text of old requests to the operator is listed with them (counts only): it concerns the
+  // operator's own records.
   platform: or(
     like(auditLogs.action, 'platform.%'),
     like(auditLogs.action, 'legal.document.%'),
-    eq(auditLogs.action, AuditAction.PRIVACY_ACCEPTANCE_NETWORK_MINIMISED),
+    inArray(auditLogs.action, [
+      AuditAction.PRIVACY_ACCEPTANCE_NETWORK_MINIMISED,
+      AuditAction.PRIVACY_OPERATOR_REQUESTS_MINIMISED,
+    ]),
   )!,
 };
 

@@ -148,11 +148,18 @@ export function useMyChangeRequests(enabled = true) {
   });
 }
 
+/**
+ * Readiness, the director's own and the operator's per facility. Its steps are completed on other
+ * pages (two-step sign-in, the agreements, staff invitations), so it is fetched again whenever a
+ * card showing it appears; actions on the same page invalidate READINESS_KEY.
+ */
+export const READINESS_KEY = [...KEY, 'readiness'] as const;
+
 export function useMyReadiness() {
   return useQuery({
-    queryKey: [...KEY, 'readiness', 'mine'],
+    queryKey: [...READINESS_KEY, 'mine'],
     queryFn: () => api<Readiness>('/subscription/readiness'),
-    staleTime: 60_000,
+    refetchOnMount: 'always',
   });
 }
 
@@ -173,8 +180,9 @@ export function useChangeRequestQueue(filters: { facilityId?: string; status?: s
 
 export function useOrganizationReadiness(facilityId: string) {
   return useQuery({
-    queryKey: [...KEY, 'readiness', facilityId],
+    queryKey: [...READINESS_KEY, facilityId],
     queryFn: () => api<Readiness>(`/admin/organizations/${facilityId}/readiness`),
+    refetchOnMount: 'always',
   });
 }
 

@@ -6,9 +6,10 @@ import {
   STATUS_TONE,
   statusLabel,
   type OperatorRequestDetail,
+  type OperatorRequestSummary,
   type RequestStatus,
 } from '../../api/operatorRequests';
-import { Badge, Button, ErrorAlert, TextAreaField } from '../../components/ui';
+import { Alert, Badge, Button, ErrorAlert, TextAreaField } from '../../components/ui';
 import { formatDateTime } from '../../format';
 import { t } from '../../i18n';
 
@@ -18,6 +19,35 @@ import { t } from '../../i18n';
  */
 
 export type Audience = 'admin' | 'facility';
+
+type Titled = Pick<OperatorRequestSummary, 'status' | 'subject'>;
+
+/**
+ * Whether retention emptied the request: three years after it was resolved its subject and
+ * messages are removed (the reference, category and dates stay), and it is closed for good – the
+ * API refuses any message or status change on it.
+ */
+export const isEmptied = (r: Titled) => r.status === 'RESOLVED' && r.subject.trim() === '';
+
+/** The request's subject, or what happened to it once emptied (lists, headings, links). */
+export const requestTitle = (r: Titled) =>
+  isEmptied(r) ? t('Removed after three years|request') : r.subject;
+
+/** Shown instead of the conversation and its forms on an emptied request. */
+export function EmptiedNote({ audience, action }: { audience: Audience; action?: ReactNode }) {
+  return (
+    <Alert tone="info" title={t('Removed after three years|request')}>
+      {audience === 'facility'
+        ? t(
+            'The subject and the messages of this request were removed three years after it was resolved, as the retention rules require; the reference, category and dates remain. It is closed: to ask again, write a new request.',
+          )
+        : t(
+            'The subject and the messages of this request were removed three years after it was resolved (retention); the reference, category and dates remain. It is closed for good: it cannot be answered or opened again, and the facility writes a new request if needed.',
+          )}
+      {action && <div style={{ marginTop: '0.5rem' }}>{action}</div>}
+    </Alert>
+  );
+}
 
 export function RequestStatusBadge({
   status,

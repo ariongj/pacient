@@ -55,7 +55,11 @@ export const OPERATORREQUESTS_OPERATIONS: ModuleOperation[] = [
     access: FACILITY,
     description: `A request waiting for the facility, or resolved, is open again; the administrators are told. ${NO_PATIENT_DATA}`,
     body: obj({ body }, ['body']),
-    responses: { '201': 'Added; the request with its conversation' },
+    responses: {
+      '201': 'Added; the request with its conversation',
+      '409':
+        'The request was emptied by retention three years after it was resolved and is closed: write a new request',
+    },
   }),
   op('get', '/admin/requests', T, 'Requests of every facility', {
     access: ADMIN,
@@ -71,14 +75,23 @@ export const OPERATORREQUESTS_OPERATIONS: ModuleOperation[] = [
   op('get', '/admin/requests/{id}', T, 'One request and its conversation', { access: ADMIN }),
   op('post', '/admin/requests/{id}/messages', T, 'Answer a request', {
     access: ADMIN,
-    description: `The first answer sets firstResponseAt. With a status, the request moves to it in the same transaction. The requester gets an important notification. ${NO_PATIENT_DATA}`,
+    description: `The first answer sets firstResponseAt. With a status, the request moves to it in the same transaction. An answer on a resolved request opens it again: without a status it waits for the facility; with RESOLVED it is resolved again from now (retention counts three years from the last resolution). The requester gets an important notification. ${NO_PATIENT_DATA}`,
     body: obj({ body, status }, ['body']),
-    responses: { '201': 'Answered; the request with its conversation' },
+    responses: {
+      '201': 'Answered; the request with its conversation',
+      '409':
+        'The request was emptied by retention three years after it was resolved and is closed: write a new request',
+    },
   }),
   op('post', '/admin/requests/{id}/status', T, 'Change the status of a request', {
     access: ADMIN,
     description:
       'resolvedAt is set while the request is resolved and cleared when it is opened again; the requester is told when it is resolved. Audited.',
     body: obj({ status }, ['status']),
+    responses: {
+      '200': 'The request',
+      '409':
+        'The request was emptied by retention three years after it was resolved and is closed: write a new request',
+    },
   }),
 ];

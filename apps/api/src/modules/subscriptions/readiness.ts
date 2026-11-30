@@ -60,9 +60,16 @@ type BillingField = (typeof BILLING_FIELDS)[number];
 export interface ReadinessStep {
   key: ReadinessStepKey;
   done: boolean;
-  /** When it was done; for STAFF_SIGN_IN the latest staff sign-in, also when it is too old. */
+  /**
+   * When it was done; for STAFF_SIGN_IN the latest staff sign-in, also when it is too old. Always
+   * null for BILLING_DETAILS (the details can be edited later; see below).
+   */
   date: Date | null;
-  /** STAFF_ACTIVATED: staff activated, of `target`; `invited` counts those not activated yet. */
+  /**
+   * STAFF_ACTIVATED: `count` staff other than directors who have activated their accounts, of
+   * `target`; `invited` all active staff accounts other than directors, activated or not (so
+   * `invited` − `count` are still waiting to activate).
+   */
   count?: number;
   target?: number;
   invited?: number;
@@ -101,26 +108,44 @@ const idList = (ids: string[]) =>
 
 /**
  * Accounts of the facilities, active ones only (a disabled account is not part of the team):
- * directors' dates, and staff counts. An account is activated once it has a password; the date is
- * when its activation link was used (accounts created with a password, as by the seed, count from
- * their creation). Patients never count.
+ * directors' dates, and staff counts. Patients never count. An account is activated once it has a
+ * password; the date is when the link that activated it was used, whichever invitation it came
+ * from. That is the account's newest activation link: sending an invitation again stamps the
+ * earlier links as used (so they stop working) and issues a newer one, and it is refused once the
+ * account is activated – so the earlier links' stamps are renewal times, never the activation.
+ * Accounts created with a password (as by the seed) count from their creation.
+ *
+ * The tokens are read in one grouped pass for the accounts of these facilities, through the
+ * index on (user_id, purpose): one_time_tokens holds every portal invitation and password reset
+ * and is never purged, so a lookup per account without it would scan the table each time. Exported
+ * for the test that checks the plan.
  */
-async function accountFacts(executor: Executor, ids: string[]) {
-  const { rows } = await executor.execute<AccountFacts>(sql`
-    WITH accounts AS (
-      SELECT u.facility_id,
+export const accountFactsQuery = (ids: string[]) => sql`
+    WITH staff AS (
+      SELECT u.id,
+             u.facility_id,
              u.role = 'DIRECTOR' AS director,
              u.password_hash IS NOT NULL AS activated,
              u.created_at,
-             coalesce((SELECT min(t.used_at) FROM one_time_tokens t
-                        WHERE t.user_id = u.id AND t.purpose = 'ACCOUNT_ACTIVATION'),
-                      u.created_at) AS activated_at,
              u.mfa_enabled_at,
              u.last_login_at
         FROM users u
        WHERE u.facility_id IN (${idList(ids)})
          AND u.is_active
          AND u.role NOT IN ('PATIENT', 'ADMIN', 'MINISTRY')
+    ),
+    activations AS (
+      SELECT t.user_id,
+             (array_agg(t.used_at ORDER BY t.created_at DESC, t.id DESC))[1] AS used_at
+        FROM one_time_tokens t
+       WHERE t.purpose = 'ACCOUNT_ACTIVATION'
+         AND t.user_id IN (SELECT id FROM staff)
+       GROUP BY t.user_id
+    ),
+    accounts AS (
+      SELECT s.*, coalesce(a.used_at, s.created_at) AS activated_at
+        FROM staff s
+        LEFT JOIN activations a ON a.user_id = s.id
     )
     SELECT facility_id,
            min(created_at) FILTER (WHERE director) AS director_invited_at,
@@ -133,7 +158,10 @@ async function accountFacts(executor: Executor, ids: string[]) {
              AS staff_ready_at,
            max(last_login_at) FILTER (WHERE NOT director) AS staff_last_sign_in
       FROM accounts
-     GROUP BY facility_id`);
+     GROUP BY facility_id`;
+
+async function accountFacts(executor: Executor, ids: string[]) {
+  const { rows } = await executor.execute<AccountFacts>(accountFactsQuery(ids));
   return new Map(rows.map((r) => [r.facility_id, r]));
 }
 
@@ -204,12 +232,11 @@ export async function readinessOf(
     if (customer) {
       const profile = profileOf.get(f.id);
       const missing: BillingField[] = BILLING_FIELDS.filter((field) => !profile?.[field]?.trim());
-      steps.push({
-        key: 'BILLING_DETAILS',
-        done: missing.length === 0,
-        date: missing.length === 0 ? (profile?.updatedAt ?? null) : null,
-        missing,
-      });
+      // Never dated: the profile keeps only the time of its last change, and any later edit (a
+      // contact name, a billing e-mail) would pass for the day the details were completed. Its
+      // audit entries name the fields that changed, not their values, so the day the three were
+      // first filled in cannot be told either.
+      steps.push({ key: 'BILLING_DETAILS', done: missing.length === 0, date: null, missing });
       const pending = ORGANIZATION_LEGAL_KINDS.filter((k) => pendingByKind.get(k)!.has(f.id));
       steps.push({
         key: 'AGREEMENTS',

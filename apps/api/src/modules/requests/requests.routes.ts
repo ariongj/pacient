@@ -3,7 +3,7 @@ import { Router, type Request } from 'express';
 import { z } from 'zod';
 import { db, type Executor } from '../../db/client.js';
 import { facilities, operatorRequestMessages, operatorRequests } from '../../db/schema.js';
-import { forbidden, notFound } from '../../lib/errors.js';
+import { conflict, forbidden, notFound } from '../../lib/errors.js';
 import { parse, requestMeta, requireAuth, type AuthContext } from '../../lib/http.js';
 import { paginated, PaginationSchema, toOffset } from '../../lib/pagination.js';
 import { authenticate, requireRole } from '../../middleware/auth.js';
@@ -43,6 +43,11 @@ import {
  *
  * Every change is audited in its transaction (operator_request.created, .message,
  * .status_changed), with ids, category, priority and statuses only – never the subject or text.
+ *
+ * A message on a resolved request opens it again (or, with an answer that resolves it, resolves
+ * it again from now): retention empties requests three years after their resolution, and must
+ * never take an answer written since. A request it emptied is closed for good: every write on it
+ * is refused (409), and the facility writes a new request.
  */
 export const operatorRequestsRouter = Router();
 operatorRequestsRouter.use(authenticate, requireRole('DIRECTOR', 'IT_SUPPORT'));
@@ -66,10 +71,26 @@ async function requestDetail(id: string, audience: Audience, where?: SQL) {
 
 const STATUS_CHANGED_BY_MESSAGE = 'message';
 
+const EMPTIED_REQUEST =
+  'This request was emptied after three years and is closed; write a new request.';
+
+/**
+ * Retention (OPERATOR_REQUESTS) blanks the subject of a request resolved three years ago and
+ * removes its messages; the database allows a blank subject only while it stays resolved. Such a
+ * request takes no message and no status change any more – refused with the reason rather than
+ * the database's generic error. Call it on the locked row.
+ */
+function refuseEmptied(request: OperatorRequest) {
+  if (request.status === 'RESOLVED' && request.subject.trim() === '') {
+    throw conflict(EMPTIED_REQUEST);
+  }
+}
+
 /**
  * Moves a request to another status in the caller's transaction: resolved_at is set exactly while
  * it is resolved (a database check holds it to that). Audited; returns false when it was already
- * in that status.
+ * in that status – unless `again`: a message that resolves a resolved request resolves it again
+ * from now (retention counts from the last resolution).
  */
 async function changeStatus(
   tx: Executor,
@@ -78,8 +99,9 @@ async function changeStatus(
   ctx: AuthContext,
   req: Request,
   cause?: string,
+  again = false,
 ) {
-  if (request.status === to) return false;
+  if (request.status === to && !(again && to === 'RESOLVED')) return false;
   const now = new Date();
   await tx
     .update(operatorRequests)
@@ -266,6 +288,7 @@ operatorRequestsRouter.post('/:id/messages', async (req, res) => {
   assertNoPatientData({ body });
   await db.transaction(async (tx) => {
     const request = await lockRequest(tx, id, eq(operatorRequests.facilityId, facilityId));
+    refuseEmptied(request);
     await addMessage(tx, request, body, ctx, req);
     const reopened = await changeStatus(tx, request, 'OPEN', ctx, req, STATUS_CHANGED_BY_MESSAGE);
     if (!reopened) {
@@ -344,7 +367,9 @@ const AnswerInput = z.object({ body: Body, status: Status.optional() });
 /**
  * The operator answers, and may set the status with it (typically "waiting for the facility" or
  * "resolved"). The first answer sets first_response_at. The requester is told (important, so it
- * reaches them by e-mail unless they turned e-mail off).
+ * reaches them by e-mail unless they turned e-mail off). An answer on a resolved request opens it
+ * again – waiting for the facility, unless the answer sets another status; with "resolved" it is
+ * resolved again from now – as the facility's message would.
  */
 adminRequestsRouter.post('/:id/messages', async (req, res) => {
   const ctx = requireAuth(req);
@@ -353,13 +378,26 @@ adminRequestsRouter.post('/:id/messages', async (req, res) => {
   assertNoPatientData({ body: input.body });
   await db.transaction(async (tx) => {
     const request = await lockRequest(tx, id);
+    refuseEmptied(request);
     await addMessage(tx, request, input.body, ctx, req);
     const now = new Date();
     await tx
       .update(operatorRequests)
       .set({ firstResponseAt: request.firstResponseAt ?? now, updatedAt: now })
       .where(eq(operatorRequests.id, id));
-    if (input.status) await changeStatus(tx, request, input.status, ctx, req);
+    const resolved = request.status === 'RESOLVED';
+    const to = input.status ?? (resolved ? 'WAITING_CUSTOMER' : undefined);
+    if (to) {
+      await changeStatus(
+        tx,
+        request,
+        to,
+        ctx,
+        req,
+        resolved ? STATUS_CHANGED_BY_MESSAGE : undefined,
+        resolved,
+      );
+    }
     await notifyUsers(
       [request.requesterId],
       {
@@ -384,6 +422,7 @@ adminRequestsRouter.post('/:id/status', async (req, res) => {
   const { status } = parse(StatusInput, req.body);
   await db.transaction(async (tx) => {
     const request = await lockRequest(tx, id);
+    refuseEmptied(request);
     const changed = await changeStatus(tx, request, status, ctx, req);
     if (changed && status === 'RESOLVED') {
       await notifyUsers(

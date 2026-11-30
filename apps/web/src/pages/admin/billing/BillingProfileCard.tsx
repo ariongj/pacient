@@ -1,3 +1,4 @@
+import { useQueryClient } from '@tanstack/react-query';
 import { useState, type FormEvent, type ReactNode } from 'react';
 import {
   parseEmails,
@@ -6,6 +7,7 @@ import {
   type BillingProfile,
   type BillingProfileInput,
 } from '../../../api/billingdocs';
+import { READINESS_KEY } from '../../../api/changerequests';
 import type { OrganizationDetail } from '../../../api/subscriptions';
 import {
   Alert,
@@ -171,11 +173,20 @@ function BillingProfileForm({
 }) {
   const [problem, setProblem] = useState<string | null>(null);
   const mutation = useSaveBillingProfile(facilityId);
+  const qc = useQueryClient();
   function onSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const read = readBillingProfile(formValues(e.currentTarget));
     setProblem(read.problem);
-    if (read.profile) mutation.mutate(read.profile, { onSuccess: onDone });
+    if (read.profile) {
+      mutation.mutate(read.profile, {
+        onSuccess: () => {
+          // The facility page shows the readiness next to this card: its billing step changes.
+          void qc.invalidateQueries({ queryKey: READINESS_KEY });
+          onDone();
+        },
+      });
+    }
   }
   return (
     <form onSubmit={onSubmit}>

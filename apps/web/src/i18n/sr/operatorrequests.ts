@@ -111,4 +111,15 @@ export const operatorrequests: Record<string, string> = {
   // Messages from the server.
   'Do not include patient information. This text contains a 10-digit number that looks like a personal number: remove it and send again.':
     'Ne navodite podatke o pacijentima. Ovaj tekst sadrži broj od 10 cifara koji liči na lični broj: uklonite ga i pošaljite ponovo.',
+  // A request emptied by retention three years after it was resolved (round 3 review).
+  'Removed after three years|request': 'Uklonjeno posle tri godine',
+  'The subject and the messages of this request were removed three years after it was resolved, as the retention rules require; the reference, category and dates remain. It is closed: to ask again, write a new request.':
+    'Naslov i poruke ovog zahteva uklonjeni su tri godine nakon što je rešen, kako to nalažu pravila o čuvanju podataka; referentni broj, kategorija i datumi ostaju. Zahtev je zatvoren: da biste ponovo pitali, napišite novi zahtev.',
+  'The subject and the messages of this request were removed three years after it was resolved (retention); the reference, category and dates remain. It is closed for good: it cannot be answered or opened again, and the facility writes a new request if needed.':
+    'Naslov i poruke ovog zahteva uklonjeni su tri godine nakon što je rešen (čuvanje podataka); referentni broj, kategorija i datumi ostaju. Zahtev je trajno zatvoren: na njega se ne može odgovoriti niti se može ponovo otvoriti, a ustanova po potrebi piše novi zahtev.',
+  'Closed for good: a new request is needed.': 'Trajno zatvoren: potreban je novi zahtev.',
+  'The request is resolved: your answer opens it again, or resolves it again from now if you choose “Resolved”.':
+    'Zahtev je rešen: vaš odgovor ga ponovo otvara, ili ga ponovo rešava od sada ako izaberete „Rešen”.',
+  'This request was emptied after three years and is closed; write a new request.':
+    'Ovaj zahtev je ispražnjen posle tri godine i zatvoren je; napišite novi zahtev.',
 };

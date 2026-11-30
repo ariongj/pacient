@@ -1,7 +1,7 @@
-import { eq, sql, type SQL } from 'drizzle-orm';
+import { and, eq, inArray, lt, sql, type SQL } from 'drizzle-orm';
 import { isTest } from '../../config/env.js';
-import { db } from '../../db/client.js';
-import { retentionPolicies } from '../../db/schema.js';
+import { db, type Executor } from '../../db/client.js';
+import { operatorRequestMessages, operatorRequests, retentionPolicies } from '../../db/schema.js';
 import type { AuthContext } from '../../lib/http.js';
 import { logger } from '../../lib/logger.js';
 import { audit, AuditAction, type AuditActionValue } from '../audit/audit.service.js';
@@ -17,7 +17,9 @@ import { recordRun, registerWorker } from '../../lib/worker-runs.js';
  *
  * Every category below is a fixed, reviewed SQL statement; the Ministry can change how many days
  * are kept and switch a category off, never what it deletes. Rows linked to a patient under an
- * active legal hold are always skipped.
+ * active legal hold are always skipped. The audit trail is not rewritten by any category: an
+ * audited action keeps its entry (with the request's IP address and browser, where it recorded
+ * them) under the audit rules, whatever is later removed from the record itself.
  */
 export type RetentionAction = 'PURGE' | 'ANONYMISE';
 
@@ -28,21 +30,24 @@ export interface RetentionCategory {
   action: RetentionAction;
   defaultDays: number;
   legalBasis: string;
-  /** WHERE clause selecting expired rows, for a given cut-off. */
+  /** WHERE clause selecting expired rows of `table`, for a given cut-off. */
   where: (cutoff: Date) => SQL;
   table: string;
   /**
-   * Further tables with the same columns that the same statement applies to (counted together):
-   * the legal acceptances of users and the agreements of facilities are one category.
+   * Further tables with the same columns that the same SET applies to (counted together), each
+   * with its own WHERE: the legal acceptances of users and the agreements of facilities are one
+   * category, but only the first can be linked to a patient (and a legal hold).
    */
-  alsoTables?: string[];
+  alsoTables?: { table: string; where: (cutoff: Date) => SQL }[];
   /** SET clause for ANONYMISE. */
   set?: SQL;
   /**
-   * Run first, in the same transaction, for the rows the statement is about to change: the
-   * messages of the requests to the operator whose subject is then blanked.
+   * The category's own statements instead of the plain DELETE or UPDATE, in the run's transaction:
+   * returns the rows changed per table. The category's count is that of `table` (what the preview
+   * counts with `where`); other tables, such as the messages of emptied requests, are counted in
+   * its audit entry only.
    */
-  before?: (cutoff: Date) => SQL;
+  run?: (tx: Executor, cutoff: Date) => Promise<Record<string, number>>;
   /**
    * Audited on its own as well when a run changes something (counts per table only, in the same
    * transaction): the operator's own records, listed in the administrative audit.
@@ -56,6 +61,15 @@ const userOnHold = (col: SQL) => sql`EXISTS (
   WHERE hp.user_id = ${col})`;
 const patientOnHold = (col: SQL) =>
   sql`EXISTS (SELECT 1 FROM legal_holds lh WHERE lh.patient_id = ${col} AND lh.released_at IS NULL)`;
+
+/**
+ * Requests to the operator still to empty: resolved before the cut-off, with a subject or messages
+ * left. Writing on a resolved request opens it again or resolves it again from then
+ * (requests.routes.ts), so no message is younger than its request's resolution.
+ */
+const requestsToEmpty = (c: Date) =>
+  sql`status = 'RESOLVED' AND resolved_at < ${c} AND (subject <> '' OR EXISTS (
+    SELECT 1 FROM operator_request_messages m WHERE m.request_id = operator_requests.id))`;
 
 const BASIS_OPERATIONAL =
   'Storage limitation (Law No. 06/L-082, art. 4): operational data is kept only as long as needed for the service.';
@@ -112,7 +126,7 @@ export const RETENTION_CATEGORIES: RetentionCategory[] = [
     defaultDays: 1,
     legalBasis: BASIS_OPERATIONAL,
     table: 'auth_challenges',
-    where: (c) => sql`expires_at < ${c}`,
+    where: (c) => sql`expires_at < ${c} AND NOT ${userOnHold(sql`auth_challenges.user_id`)}`,
   },
   {
     category: 'PHONE_VERIFICATIONS',
@@ -121,7 +135,7 @@ export const RETENTION_CATEGORIES: RetentionCategory[] = [
     defaultDays: 30,
     legalBasis: BASIS_OPERATIONAL,
     table: 'phone_verifications',
-    where: (c) => sql`created_at < ${c}`,
+    where: (c) => sql`created_at < ${c} AND NOT ${userOnHold(sql`phone_verifications.user_id`)}`,
   },
   {
     category: 'KNOWN_DEVICES',
@@ -156,7 +170,8 @@ export const RETENTION_CATEGORIES: RetentionCategory[] = [
     where: (c) => sql`raw_sealed IS NOT NULL AND status <> 'NEEDS_REVIEW' AND received_at < ${c}
       AND (patient_id IS NULL OR NOT ${patientOnHold(sql`integration_messages.patient_id`)})`,
   },
-  // The operator's own records (round 3). Neither is about patients.
+  // The operator's own records (round 3). Neither is about patients, but a user who accepted the
+  // terms may be a patient's portal account.
   {
     category: 'ACCEPTANCE_NETWORK',
     description:
@@ -166,10 +181,17 @@ export const RETENTION_CATEGORIES: RetentionCategory[] = [
     legalBasis:
       'Data minimisation (Law No. 06/L-082, art. 4): who accepted which version and when is the proof; the network data that came with it is needed only for a while.',
     table: 'legal_acceptances',
-    alsoTables: ['organization_acceptances'],
     // The only change the acceptances' database guard allows: both set to NULL, nothing else.
     set: sql`ip = NULL, user_agent = NULL`,
-    where: (c) => sql`accepted_at < ${c} AND (ip IS NOT NULL OR user_agent IS NOT NULL)`,
+    where: (c) => sql`accepted_at < ${c} AND (ip IS NOT NULL OR user_agent IS NOT NULL)
+      AND NOT ${userOnHold(sql`legal_acceptances.user_id`)}`,
+    // A facility's acceptance of an agreement is not linked to a patient.
+    alsoTables: [
+      {
+        table: 'organization_acceptances',
+        where: (c) => sql`accepted_at < ${c} AND (ip IS NOT NULL OR user_agent IS NOT NULL)`,
+      },
+    ],
     auditAction: AuditAction.PRIVACY_ACCEPTANCE_NETWORK_MINIMISED,
   },
   {
@@ -181,13 +203,37 @@ export const RETENTION_CATEGORIES: RetentionCategory[] = [
     legalBasis:
       'Storage limitation (Law No. 06/L-082, art. 4): a request is kept for three years after it was resolved, for questions and disputes about the service; its text is then removed.',
     table: 'operator_requests',
+    where: requestsToEmpty,
     // The database lets messages go only while their request is resolved, and a blank subject
-    // only on a resolved request: such a request cannot be opened again (write a new one).
-    before: (c) => sql`DELETE FROM operator_request_messages m USING operator_requests r
-      WHERE m.request_id = r.id AND r.status = 'RESOLVED' AND r.resolved_at < ${c}`,
-    set: sql`subject = ''`,
-    where: (c) => sql`status = 'RESOLVED' AND resolved_at < ${c} AND (subject <> ''
-      OR EXISTS (SELECT 1 FROM operator_request_messages m WHERE m.request_id = operator_requests.id))`,
+    // only on a resolved request: such a request is closed for good (the facility writes a new
+    // one). The requests are locked first and only those are emptied: a reply committed while
+    // the job waits for the lock has opened the request again, so the lock's re-check of status
+    // and resolved_at leaves it out – and a reply that comes later finds it emptied and is
+    // refused. Without the lock its earlier messages could go while the reply reopens it.
+    run: async (tx, c) => {
+      const { rows } = await tx.execute<{ id: string }>(
+        sql`SELECT id FROM operator_requests WHERE ${requestsToEmpty(c)} ORDER BY id FOR UPDATE`,
+      );
+      const ids = rows.map((r) => r.id);
+      if (!ids.length) return { operator_requests: 0, operator_request_messages: 0 };
+      const messages = await tx
+        .delete(operatorRequestMessages)
+        .where(inArray(operatorRequestMessages.requestId, ids))
+        .returning({ id: operatorRequestMessages.id });
+      const emptied = await tx
+        .update(operatorRequests)
+        .set({ subject: '' })
+        .where(
+          and(
+            inArray(operatorRequests.id, ids),
+            eq(operatorRequests.status, 'RESOLVED'),
+            lt(operatorRequests.resolvedAt, c),
+          ),
+        )
+        .returning({ id: operatorRequests.id });
+      return { operator_requests: emptied.length, operator_request_messages: messages.length };
+    },
+    auditAction: AuditAction.PRIVACY_OPERATOR_REQUESTS_MINIMISED,
   },
 ];
 
@@ -231,12 +277,12 @@ export async function runRetentionOnce(
     const cat = categoryByName(p.category);
     if (!cat || !p.isActive) continue;
     const cutoff = new Date(now.getTime() - p.retainDays * 86_400_000);
-    const tables = [cat.table, ...(cat.alsoTables ?? [])];
+    const tables = [{ table: cat.table, where: cat.where }, ...(cat.alsoTables ?? [])];
     let count = 0;
     if (opts.dryRun) {
-      for (const name of tables) {
+      for (const t of tables) {
         const r = await db.execute<{ n: number }>(
-          sql`SELECT count(*)::int AS n FROM ${sql.identifier(name)} WHERE ${cat.where(cutoff)}`,
+          sql`SELECT count(*)::int AS n FROM ${sql.identifier(t.table)} WHERE ${t.where(cutoff)}`,
         );
         count += r.rows[0]?.n ?? 0;
       }
@@ -244,17 +290,21 @@ export async function runRetentionOnce(
       // One transaction per category: the statements of a category (and its own audit entry)
       // happen together or not at all.
       count = await db.transaction(async (tx) => {
-        if (cat.before) await tx.execute(cat.before(cutoff));
-        const counts: Record<string, number> = {};
-        for (const name of tables) {
-          const table = sql.identifier(name);
-          const r =
-            cat.action === 'ANONYMISE' && cat.set
-              ? await tx.execute(sql`UPDATE ${table} SET ${cat.set} WHERE ${cat.where(cutoff)}`)
-              : await tx.execute(sql`DELETE FROM ${table} WHERE ${cat.where(cutoff)}`);
-          counts[name] = r.rowCount ?? 0;
+        let counts: Record<string, number> = {};
+        if (cat.run) counts = await cat.run(tx, cutoff);
+        else {
+          for (const t of tables) {
+            const table = sql.identifier(t.table);
+            const r =
+              cat.action === 'ANONYMISE' && cat.set
+                ? await tx.execute(sql`UPDATE ${table} SET ${cat.set} WHERE ${t.where(cutoff)}`)
+                : await tx.execute(sql`DELETE FROM ${table} WHERE ${t.where(cutoff)}`);
+            counts[t.table] = r.rowCount ?? 0;
+          }
         }
-        const total = Object.values(counts).reduce((a, n) => a + n, 0);
+        // What the preview counts: the rows of the category's tables (for OPERATOR_REQUESTS the
+        // requests; their messages are in the category's own audit entry).
+        const total = tables.reduce((a, t) => a + (counts[t.table] ?? 0), 0);
         await tx
           .update(retentionPolicies)
           .set({ lastRunAt: now, lastRunCount: total })

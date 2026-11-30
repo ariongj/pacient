@@ -91,7 +91,7 @@ export const SUBSCRIPTIONS_OPERATIONS: ModuleOperation[] = [
   op('get', '/admin/organizations', T, 'Facilities with their subscription', {
     access: ADMIN,
     description:
-      'Plan, status, cycle, price, seats used and limit, period and trial end, open and overdue invoices; with KPIs (monthly recurring revenue, counts by status).',
+      'Plan, status, cycle, price, seats used and limit, period and trial end, open and overdue invoices, and `readinessPercent` (the readiness steps done of all steps, in per cent, rounded down; the steps are at /admin/organizations/{facilityId}/readiness); with KPIs (monthly recurring revenue, counts by status).',
     params: [q('q', str({ maxLength: 100 })), q('status', enumOf(...STATUSES, 'NONE'))],
   }),
   op('post', '/admin/organizations', T, 'A new customer: facility, subscription, first director', {

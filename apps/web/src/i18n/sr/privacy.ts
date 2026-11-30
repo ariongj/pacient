@@ -181,4 +181,11 @@ export const privacy: Record<string, string> = {
     'Minimizacija podataka (Zakon br. 06/L-082, član 4): originalna poruka više nije potrebna kada su nalazi upisani i pregledani.',
   'Storage limitation (Law No. 06/L-082, art. 4): operational data is kept only as long as needed for the service.':
     'Ograničenje čuvanja (Zakon br. 06/L-082, član 4): operativni podaci se čuvaju samo onoliko koliko je potrebno za uslugu.',
+  // The legal bases of the operator's own records (round 3 review).
+  'Data minimisation (Law No. 06/L-082, art. 4): who accepted which version and when is the proof; the network data that came with it is needed only for a while.':
+    'Minimizacija podataka (Zakon br. 06/L-082, član 4): ko je prihvatio koju verziju i kada predstavlja dokaz; mrežni podaci koji su pri tome zabeleženi potrebni su samo neko vreme.',
+  'Storage limitation (Law No. 06/L-082, art. 4): a request is kept for three years after it was resolved, for questions and disputes about the service; its text is then removed.':
+    'Ograničenje čuvanja (Zakon br. 06/L-082, član 4): zahtev se čuva tri godine nakon što je rešen, zbog pitanja i sporova o usluzi; zatim se njegov tekst uklanja.',
+  'Subjects and messages removed from old requests to the operator':
+    'Uklonjeni naslovi i poruke starih zahteva operateru',
 };

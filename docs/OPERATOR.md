@@ -619,20 +619,26 @@ reference and the facility, never the subject or the text.
 priority first, filtered by status, category and facility; the **Overview** shows how many are open,
 waiting for the facility, and of high priority. On a request, **answer** – the person who asked is
 notified, and the facility sees the answer as from "the operator", without your name – and choose
-the status it leaves: **waiting for the facility**, **resolved**, or as it is. The status can also
-be changed on its own (the person who asked is told when it is resolved). The first answer is
-recorded as the time of the first response. When the facility writes again, a request that was
-waiting for it or resolved is open again, and the administrators are notified. Every request,
+the status it leaves: **waiting for the facility**, **resolved**, or as it is. An answer on a
+resolved request opens it again – waiting for the facility, unless you choose **resolved**, which
+resolves it again from that day – so "as it is" is not offered there. The status can also be
+changed on its own (the person who asked is told when it is resolved). The first answer is recorded
+as the time of the first response. When the facility writes again, a request that was waiting for
+it or resolved is open again, and the administrators are notified. Every request,
 message and status change is audited in the same transaction, with the reference, category and
 statuses only – not the text. **Administrative actions** lists the administrators' answers and
 status changes; new requests and the facility's messages are in **Requests** only. Whether a
 message is the operator's or the facility's is recorded when it is written: an answer stays the
 operator's (without your name for the facility) even if your role changes later.
 
-Requests are kept **three years after they were resolved**; then the retention job
-(`OPERATOR_REQUESTS`, [PRIVACY.md](PRIVACY.md#retention)) removes their subject and messages. The
-reference, category, facility and dates stay; such a request cannot be opened again – the facility
-writes a new one.
+Requests are kept **three years after they were resolved** (counted from the last resolution);
+then the retention job (`OPERATOR_REQUESTS`, [PRIVACY.md](PRIVACY.md#retention)) removes their
+subject and messages, audited with counts only (`privacy.operator_requests_minimised`, under
+**Administrative actions** with the platform's entries). The reference, category, facility and
+dates stay, and the lists show such a request as **Removed after three years**. It is closed for
+good: it cannot be answered, opened again or given another status ("This request was emptied after
+three years and is closed; write a new request."), and its page offers no form – the facility
+writes a new request.
 
 The support e-mail, phone and **support hours** (operator settings) are shown in the footer, on the
 sign-in page, in the directors' subscription notices and on the public help page `/help`, which also
@@ -756,8 +762,14 @@ is left behind; an earlier `recover.txt` is never overwritten.
    **Subscription and invoices**, invites the staff and has them sign in.
 
 **Readiness** on the facility's page shows how far the customer has come, each step with the date
-it was done; the facility list shows it in per cent. The same steps appear on the directors'
-dashboard as **Getting started**, with links to where each is done, until every step is done.
+it was done; the facility list shows it in per cent (steps done of all steps, rounded down). An
+activation is dated when the link that activated the account was used, also after an invitation
+was sent again. The billing details are shown without a date: they can be changed later, and only
+their last change is kept. The same steps appear on the directors' dashboard as **Getting
+started**, with links to where each is done (for the billing details, a billing request to the
+operator), until every step is done. A quiet week without a staff sign-in shows on the facility's
+page but does not bring Getting started back once staff have signed in; a new agreement to accept
+does.
 
 | Step                                               | Done when                                                                                        |
 | -------------------------------------------------- | ------------------------------------------------------------------------------------------------ |

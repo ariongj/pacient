@@ -21,7 +21,7 @@ import {
 } from '../../../components/ui';
 import { formatDateTime } from '../../../format';
 import { t } from '../../../i18n';
-import { PriorityBadge, RequestStatusBadge } from '../../requests/parts';
+import { PriorityBadge, requestTitle, RequestStatusBadge } from '../../requests/parts';
 
 /** The status filter in the address: none means not resolved, ALL means every status. */
 function statusFilter(value: string | null): InboxFilters['status'] {
@@ -130,7 +130,7 @@ export function RequestsInbox() {
                       {d.items.map((r) => (
                         <tr key={r.id}>
                           <td>
-                            <Link to={`/admin/requests/${r.id}`}>{r.subject}</Link>
+                            <Link to={`/admin/requests/${r.id}`}>{requestTitle(r)}</Link>
                             <div className="muted">
                               <code>{r.reference}</code> · {r.requesterName}
                             </div>

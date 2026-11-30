@@ -39,7 +39,7 @@ diagnosis, care and treatment by professionals bound by confidentiality, and for
 | Consent decisions                             | Patients, guardians | Respect choices on sharing and research | Consent; legal obligation     | Care team                                    | As long as the health record                                  |
 | Audit trail of access                         | Patients, staff     | Accountability, security                | Legal obligation              | Patient (own access log), director, Ministry | Never deleted                                                 |
 | Staff accounts, licence numbers               | Staff               | Access control                          | Legal obligation; contract    | Directors, Ministry                          | Duration of employment plus audit needs                       |
-| Acceptances of terms, privacy and agreements  | Users, directors    | Proof of what was accepted              | Contract; legal obligation    | Operator administrators, facility directors  | Never deleted; IP and browser removed after 365 days          |
+| Acceptances of terms, privacy and agreements  | Users, directors    | Proof of what was accepted              | Contract; legal obligation    | Operator administrators, facility directors  | Never deleted; their IP and browser removed after 365 days    |
 | Requests to the operator (subject, messages)  | Directors, IT staff | Support for facilities, never patients  | Contract; legitimate interest | Operator administrators, the facility        | 3 years after resolution, then subject and messages removed   |
 | Notifications, email and SMS delivery logs    | Patients, staff     | Telling people something is ready       | Service; legitimate interest  | Email/SMS providers (no health details)      | Retention policies (default 90–365 days)                      |
 | Sign-in sessions, devices, verification codes | Patients, staff     | Security of processing                  | Security; legitimate interest | –                                            | Retention policies (default 1–730 days)                       |
@@ -58,9 +58,12 @@ details, invoices, credit notes, payments and their e-mailing, and the subscript
 them) is kept for the **statutory accounting period**, which the operator confirms with its
 accountant; the retention job never deletes it. Acceptances of the terms, the privacy notice and
 the agreements are the proof and are never deleted; the IP address and browser recorded with them
-are removed after a year (`ACCEPTANCE_NETWORK`). Requests to the operator are kept three years
-after they were resolved; then their subject and messages are removed (`OPERATOR_REQUESTS`). The
-administrative audit is part of the audit trail and is kept like it.
+are removed from the acceptance after a year (`ACCEPTANCE_NETWORK`). The audit entry written when
+the acceptance was given (`legal.accepted`, `legal.organization_accepted`) keeps the IP address and
+browser of that request, as every audit entry does: the audit trail is append-only and is not
+rewritten by retention. Requests to the operator are kept three years after they were resolved;
+then their subject and messages are removed (`OPERATOR_REQUESTS`). The administrative audit is part
+of the audit trail and is kept like it.
 
 **Facility export when a customer leaves:** a facility ending the service takes a copy of the
 records of the patients whose primary facility it is (a FHIR `Patient/$everything` bundle each,
@@ -111,7 +114,8 @@ organisational measures (training, confidentiality agreements, access reviews) a
 The job (`apps/api/src/modules/privacy/retention.ts`) runs every night at 02:00 local time and
 only touches **operational data**. It never deletes health records and never deletes the audit
 trail. Patients under an active legal hold are skipped in every category that can be linked to
-them.
+them – also the acceptances of a patient's portal account (a test checks every category whose
+table names a user or a patient).
 
 | Category                   | Default  | Action                                   |
 | -------------------------- | -------- | ---------------------------------------- |
@@ -137,13 +141,25 @@ payments and deliveries) is business data about the customer, never about patien
 `ACCEPTANCE_NETWORK` sets to empty the IP address and browser recorded with users' acceptances of
 the terms of use and privacy notice and with facilities' acceptances of the agreements, a year
 after they were given; who accepted which version, in which language and when stays. It is the only
-change the database allows on an acceptance. A run that removes something is also audited on its
-own, with counts only (`privacy.acceptance_network_minimised`; in the operator's administrative
-audit when the nightly job did it). `OPERATOR_REQUESTS` (default 1095 days) removes the subject and
-the messages of requests to the operator resolved more than three years ago; the reference,
-category, facility and dates stay, and such a request cannot be opened again. The job never
-touches billing records, the subscription history, the audit trail (with the administrative audit)
-or the notices to users. Background job runs are removed after 30 days by the job runner itself.
+change the database allows on an acceptance. It minimises the acceptance record only: the audit
+trail keeps its own entry of each acceptance, with the request's IP address and browser, under the
+audit rules above (never deleted, never rewritten). The acceptances of a patient under a legal hold
+keep theirs until the hold is released.
+
+`OPERATOR_REQUESTS` (default 1095 days) removes the subject and the messages of requests to the
+operator resolved more than three years ago; the reference, category, facility and dates stay. The
+job locks the requests it empties, so a reply written at that moment either reopens the request
+first (and it is left alone) or finds it emptied. An emptied request is closed for good: every
+message or status change on it is refused, and the facility writes a new request. Writing on a
+resolved request opens it again (an answer that resolves it resolves it again from that day), so
+the three years always count from the last resolution and no answer is removed early.
+
+A run that removes something in either category is also audited on its own, with counts only, in
+the same transaction as the change (`privacy.acceptance_network_minimised`: acceptances per table;
+`privacy.operator_requests_minimised`: requests and messages; both in the operator's administrative
+audit when the nightly job did it). The job never touches billing records, the subscription
+history, the audit trail (with the administrative audit) or the notices to users. Background job
+runs are removed after 30 days by the job runner itself.
 
 The Ministry can change the period, pause a category and must record the legal basis; each
 change is audited (`privacy.retention_changed`). Directors and the Ministry can preview what the

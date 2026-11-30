@@ -112,4 +112,16 @@ export const operatorrequests: Record<string, string> = {
   // Messages from the server.
   'Do not include patient information. This text contains a 10-digit number that looks like a personal number: remove it and send again.':
     'Mos përfshini të dhëna të pacientëve. Ky tekst përmban një numër me 10 shifra që duket si numër personal: hiqeni dhe dërgojeni përsëri.',
+  // A request emptied by retention three years after it was resolved (round 3 review).
+  'Removed after three years|request': 'Hequr pas tre vjetësh',
+  'The subject and the messages of this request were removed three years after it was resolved, as the retention rules require; the reference, category and dates remain. It is closed: to ask again, write a new request.':
+    'Tema dhe mesazhet e kësaj kërkese u hoqën tre vjet pasi u zgjidh, siç e kërkojnë rregullat e ruajtjes; numri i referencës, kategoria dhe datat mbeten. Kërkesa është e mbyllur: për të pyetur përsëri, shkruani një kërkesë të re.',
+  'The subject and the messages of this request were removed three years after it was resolved (retention); the reference, category and dates remain. It is closed for good: it cannot be answered or opened again, and the facility writes a new request if needed.':
+    'Tema dhe mesazhet e kësaj kërkese u hoqën tre vjet pasi u zgjidh (ruajtja e të dhënave); numri i referencës, kategoria dhe datat mbeten. Kërkesa është mbyllur përfundimisht: nuk mund t’i përgjigjeni dhe as ta hapni përsëri, dhe institucioni shkruan një kërkesë të re nëse nevojitet.',
+  'Closed for good: a new request is needed.':
+    'E mbyllur përfundimisht: nevojitet një kërkesë e re.',
+  'The request is resolved: your answer opens it again, or resolves it again from now if you choose “Resolved”.':
+    'Kërkesa është e zgjidhur: përgjigjja juaj e hap përsëri, ose e zgjidh përsëri nga tani nëse zgjidhni “E zgjidhur”.',
+  'This request was emptied after three years and is closed; write a new request.':
+    'Kjo kërkesë u zbraz pas tre vjetësh dhe është e mbyllur; shkruani një kërkesë të re.',
 };

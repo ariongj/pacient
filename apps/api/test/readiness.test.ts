@@ -1,9 +1,9 @@
 import { randomUUID } from 'node:crypto';
-import { eq, inArray } from 'drizzle-orm';
+import { and, eq, inArray, isNotNull, sql } from 'drizzle-orm';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { db } from '../src/db/client.js';
-import { platformSettings, subscriptions, users } from '../src/db/schema.js';
-import { STAFF_TARGET } from '../src/modules/subscriptions/readiness.js';
+import { oneTimeTokens, platformSettings, subscriptions, users } from '../src/db/schema.js';
+import { accountFactsQuery, STAFF_TARGET } from '../src/modules/subscriptions/readiness.js';
 import {
   api,
   bearer,
@@ -215,14 +215,29 @@ describe('a new customer, step by step', () => {
       done: false,
       missing: ['businessNumber', 'billingAddress'],
     });
-    await adminSend('put', `/organizations/${c.facilityId}/billing-profile`, {
+    const complete = {
       legalName: 'Readiness Clinic SH.A.',
       businessNumber: '811111111',
       billingAddress: 'Rr. Nëna Terezë 1, Prishtinë',
+    };
+    await adminSend('put', `/organizations/${c.facilityId}/billing-profile`, complete);
+    // Done, without a date: the profile keeps only its last change, and a later edit (here an
+    // optional contact) must not pass for the day the details were completed.
+    expect(step(await readiness(c.facilityId), 'BILLING_DETAILS')).toEqual({
+      key: 'BILLING_DETAILS',
+      done: true,
+      date: null,
+      missing: [],
     });
-    const billing = step(await readiness(c.facilityId), 'BILLING_DETAILS');
-    expect(billing).toMatchObject({ done: true, missing: [] });
-    near(billing.date, Date.now());
+    const edited = await adminSend('put', `/organizations/${c.facilityId}/billing-profile`, {
+      ...complete,
+      contactName: 'Arta Accountant',
+    });
+    expect(edited.status).toBe(200);
+    expect(step(await readiness(c.facilityId), 'BILLING_DETAILS')).toMatchObject({
+      done: true,
+      date: null,
+    });
   });
 
   it('follows the agreements still to accept, and counts them once accepted', async () => {
@@ -317,6 +332,94 @@ describe('a new customer, step by step', () => {
       'complete',
       'steps',
     ]);
+  });
+});
+
+describe('dates of the steps', () => {
+  it('dates an activation by the link that was used, not by a re-sent invitation', async () => {
+    const c = await newCustomer();
+    // The first link expired unused, so the operator sends a new one – which marks the old link
+    // as used – and the director activates with it two days later.
+    const twoDaysAgo = new Date(Date.now() - 2 * DAY);
+    await db
+      .update(oneTimeTokens)
+      .set({ createdAt: new Date(Date.now() - 5 * DAY), expiresAt: twoDaysAgo })
+      .where(eq(oneTimeTokens.userId, c.directorId));
+    const resent = await adminSend('post', `/users/${c.directorId}/resend-invitation`, {});
+    expect(resent.status).toBe(200);
+    await db
+      .update(oneTimeTokens)
+      .set({ usedAt: twoDaysAgo })
+      .where(and(eq(oneTimeTokens.userId, c.directorId), isNotNull(oneTimeTokens.usedAt)));
+    await db
+      .update(oneTimeTokens)
+      .set({ createdAt: twoDaysAgo })
+      .where(and(eq(oneTimeTokens.userId, c.directorId), sql`${oneTimeTokens.usedAt} IS NULL`));
+    const token = new URL(resent.body.activationUrl).searchParams.get('token')!;
+    const activated = await api().post('/api/v1/auth/activate').send({ token, password: PASSWORD });
+    expect(activated.status).toBe(204);
+    const r = await readiness(c.facilityId);
+    expect(step(r, 'DIRECTOR_ACTIVATED').done).toBe(true);
+    near(step(r, 'DIRECTOR_ACTIVATED').date, Date.now());
+  });
+});
+
+describe('at national scale', () => {
+  /** Every node of an EXPLAIN (FORMAT JSON) plan, with whether it runs once per outer row. */
+  type PlanNode = {
+    'Node Type': string;
+    'Relation Name'?: string;
+    'Parent Relationship'?: string;
+    Plans?: PlanNode[];
+  };
+  function nodesOf(node: PlanNode, inSubPlan = false): { node: PlanNode; inSubPlan: boolean }[] {
+    const here = inSubPlan || node['Parent Relationship'] === 'SubPlan';
+    return [
+      { node, inSubPlan: here },
+      ...(node.Plans ?? []).flatMap((child) => nodesOf(child, here)),
+    ];
+  }
+
+  it('reads activation dates through the index, once for all accounts, not a scan per account', async () => {
+    const facility = await createFacility();
+    await createUser('DIRECTOR', facility.id);
+    for (const role of ['DOCTOR', 'NURSE', 'RECEPTION'] as const) {
+      await createUser(role, facility.id);
+    }
+    // Every portal invitation and password reset stays in one_time_tokens: enough tokens of other
+    // accounts that only the index on (user_id, purpose) keeps the lookup cheap.
+    const tag = randomUUID().slice(0, 8);
+    const crowd = await db.execute<{ id: string }>(sql`
+      INSERT INTO users (email, full_name, role, locale)
+      SELECT 'scale-' || g || '-' || ${tag} || '@test.local', 'Scale ' || g, 'PATIENT', 'en'
+        FROM generate_series(1, 2000) g
+      RETURNING id`);
+    try {
+      await db.execute(sql`
+        INSERT INTO one_time_tokens (user_id, purpose, token_hash, expires_at, used_at)
+        SELECT u.id, 'ACCOUNT_ACTIVATION', md5(u.id::text || g), now() + interval '3 days', now()
+          FROM users u, generate_series(1, 10) g
+         WHERE u.email LIKE ${`scale-%-${tag}@test.local`}`);
+      await db.execute(sql`ANALYZE one_time_tokens`);
+      await db.execute(sql`ANALYZE users`);
+      const explained = await db.execute<{ 'QUERY PLAN': { Plan: PlanNode }[] }>(
+        sql`EXPLAIN (FORMAT JSON) ${accountFactsQuery([facility.id])}`,
+      );
+      const tokens = nodesOf(explained.rows[0]!['QUERY PLAN'][0]!.Plan).filter(
+        (n) => n.node['Relation Name'] === 'one_time_tokens',
+      );
+      expect(tokens.length).toBeGreaterThan(0);
+      expect(tokens.map((n) => n.node['Node Type'])).not.toContain('Seq Scan');
+      // A correlated subquery would look the tokens up once per account, inside a SubPlan.
+      expect(tokens.filter((n) => n.inSubPlan)).toEqual([]);
+    } finally {
+      await db.delete(users).where(
+        inArray(
+          users.id,
+          crowd.rows.map((u) => u.id),
+        ),
+      );
+    }
   });
 });
 

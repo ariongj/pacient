@@ -74,7 +74,8 @@ Health records are kept for the periods set by the national rules for health rec
 
 # Cookies and storage on your device
 - One cookie keeps you signed in. It is strictly necessary for the service, holds nothing about you or your health, is read only by Pacient's server and ends when you sign out or the session expires.
-- Your browser keeps a few preferences on your device: the language you chose and your last choices (for example the modules you pinned), and – when you install Pacient as an app – the application itself, so that it starts faster. Health information is not kept in your browser's storage.
+- Your browser keeps a copy of the application itself (its pages, scripts, styles and icons) so that Pacient starts faster and can show a page when you are offline, whether or not you install it as an app. Nothing the server sends about you – records, messages, results – is kept in that copy.
+- Your browser also keeps a few small settings on your device: the language you chose and your last choices (for example the menu modules you keep open); when your sign-in was last renewed, so that your open tabs share it; for administrators, the time of their last activity, to sign them out after a pause; and, until the tab is closed, whether you chose a language before signing in and, for guardians, whose record you are viewing. Health information is not kept in your browser's storage.
 - Pacient uses no tracking or advertising cookies and no analytics of other companies.
 
 # Your rights
@@ -145,7 +146,8 @@ Kartelat shëndetësore ruhen për afatet e përcaktuara nga rregullat kombëtar
 
 # Cookies dhe ruajtja në pajisjen tuaj
 - Një cookie ju mban të kyçur. Ajo është rreptësisht e nevojshme për shërbimin, nuk përmban asgjë për ju apo për shëndetin tuaj, lexohet vetëm nga serveri i Pacient dhe mbaron kur dilni ose kur sesioni skadon.
-- Shfletuesi ruan në pajisjen tuaj disa preferenca: gjuhën që keni zgjedhur dhe zgjedhjet tuaja të fundit (p.sh. modulet që keni fiksuar), dhe – kur e instaloni Pacient si aplikacion – vetë aplikacionin, që të hapet më shpejt. Informacionet shëndetësore nuk ruhen në hapësirën e shfletuesit tuaj.
+- Shfletuesi juaj ruan një kopje të vetë aplikacionit (faqet, skriptet, stilet dhe ikonat e tij) që Pacient të hapet më shpejt dhe të mund të shfaqë një faqe kur jeni pa internet, qoftë e keni instaluar si aplikacion apo jo. Asgjë nga ajo që serveri dërgon për ju – kartela, mesazhe, rezultate – nuk ruhet në atë kopje.
+- Shfletuesi ruan gjithashtu në pajisjen tuaj disa cilësime të vogla: gjuhën që keni zgjedhur dhe zgjedhjet tuaja të fundit (p.sh. modulet e menysë që i mbani të hapura); kur u rinovua për herë të fundit hyrja juaj, që skedat tuaja të hapura ta ndajnë; për administratorët, kohën e veprimit të tyre të fundit, për t’i nxjerrë pas një pushimi; dhe, deri sa të mbyllet skeda, nëse keni zgjedhur një gjuhë para se të kyçeni dhe, për kujdestarët, kartelën e kujt po shikoni. Informacionet shëndetësore nuk ruhen në hapësirën e shfletuesit tuaj.
 - Pacient nuk përdor cookie për ndjekje apo për reklama dhe asnjë analitikë të kompanive të tjera.
 
 # Të drejtat tuaja
@@ -216,7 +218,8 @@ Zdravstveni kartoni se čuvaju u rokovima utvrđenim nacionalnim pravilima o zdr
 
 # Kolačići i skladištenje na vašem uređaju
 - Jedan kolačić vas drži prijavljenim. Neophodan je za rad usluge, ne sadrži ništa o vama ni o vašem zdravlju, čita ga samo server sistema Pacient i prestaje da važi kada se odjavite ili kada sesija istekne.
-- Pregledač na vašem uređaju čuva nekoliko podešavanja: jezik koji ste izabrali i vaše poslednje izbore (na primer module koje ste zakačili), a – kada Pacient instalirate kao aplikaciju – i samu aplikaciju, da bi se brže pokretala. Zdravstveni podaci se ne čuvaju u skladištu vašeg pregledača.
+- Vaš pregledač čuva kopiju same aplikacije (njene stranice, skripte, stilove i ikone) da bi se Pacient brže pokretao i mogao da prikaže stranicu kada niste na mreži, bez obzira na to da li ste ga instalirali kao aplikaciju. Ništa od onoga što server šalje o vama – kartoni, poruke, nalazi – ne čuva se u toj kopiji.
+- Pregledač na vašem uređaju čuva i nekoliko malih podešavanja: jezik koji ste izabrali i vaše poslednje izbore (na primer module menija koje držite otvorenim); kada je vaša prijava poslednji put obnovljena, da bi je vaše otvorene kartice delile; za administratore, vreme njihove poslednje aktivnosti, radi odjave posle pauze; i, dok se kartica ne zatvori, da li ste izabrali jezik pre prijave i, za staratelje, čiji karton pregledate. Zdravstveni podaci se ne čuvaju u skladištu vašeg pregledača.
 - Pacient ne koristi kolačiće za praćenje ili oglašavanje niti analitiku drugih kompanija.
 
 # Vaša prava

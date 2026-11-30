@@ -30,7 +30,13 @@ import {
 } from '../../components/ui';
 import { formatDateTime } from '../../format';
 import { t } from '../../i18n';
-import { NO_PATIENT_INFO, patientNumberProblem, PriorityBadge, RequestStatusBadge } from './parts';
+import {
+  NO_PATIENT_INFO,
+  patientNumberProblem,
+  PriorityBadge,
+  requestTitle,
+  RequestStatusBadge,
+} from './parts';
 
 type Filter = RequestStatus | '';
 
@@ -105,7 +111,7 @@ export function OperatorRequests() {
                       {d.items.map((r) => (
                         <tr key={r.id}>
                           <td>
-                            <Link to={`/operator-requests/${r.id}`}>{r.subject}</Link>
+                            <Link to={`/operator-requests/${r.id}`}>{requestTitle(r)}</Link>
                             <div className="muted">
                               <code>{r.reference}</code>
                             </div>

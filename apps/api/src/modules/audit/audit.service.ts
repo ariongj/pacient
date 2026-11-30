@@ -310,6 +310,11 @@ export const AuditAction = {
    * counts only).
    */
   PRIVACY_ACCEPTANCE_NETWORK_MINIMISED: 'privacy.acceptance_network_minimised',
+  /**
+   * Retention removed the subject and messages of requests to the operator resolved long ago
+   * (OPERATOR_REQUESTS; metadata: counts only).
+   */
+  PRIVACY_OPERATOR_REQUESTS_MINIMISED: 'privacy.operator_requests_minimised',
   /** A director asked to end the service for the facility. */
   FACILITY_OFFBOARDING_REQUESTED: 'facility.offboarding_requested',
   /** The administrator set the agreed end date (and the subscription's cancellation). */

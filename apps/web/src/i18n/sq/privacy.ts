@@ -186,4 +186,11 @@ export const privacy: Record<string, string> = {
     'Minimizimi i të dhënave (Ligji nr. 06/L-082, neni 4): mesazhi origjinal nuk nevojitet më pasi rezultatet të jenë regjistruar dhe shqyrtuar.',
   'Storage limitation (Law No. 06/L-082, art. 4): operational data is kept only as long as needed for the service.':
     'Kufizimi i ruajtjes (Ligji nr. 06/L-082, neni 4): të dhënat operative ruhen vetëm për aq kohë sa nevojiten për shërbimin.',
+  // The legal bases of the operator's own records (round 3 review).
+  'Data minimisation (Law No. 06/L-082, art. 4): who accepted which version and when is the proof; the network data that came with it is needed only for a while.':
+    'Minimizimi i të dhënave (Ligji nr. 06/L-082, neni 4): kush e pranoi cilin version dhe kur është prova; të dhënat e rrjetit që erdhën me të nevojiten vetëm për një kohë.',
+  'Storage limitation (Law No. 06/L-082, art. 4): a request is kept for three years after it was resolved, for questions and disputes about the service; its text is then removed.':
+    'Kufizimi i ruajtjes (Ligji nr. 06/L-082, neni 4): një kërkesë ruhet tre vjet pasi është zgjidhur, për pyetje dhe mosmarrëveshje rreth shërbimit; pastaj teksti i saj hiqet.',
+  'Subjects and messages removed from old requests to the operator':
+    'U hoqën temat dhe mesazhet e kërkesave të vjetra drejtuar operatorit',
 };

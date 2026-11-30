@@ -51,8 +51,10 @@ export const offboarding: Record<string, string> = {
     'Nalozi njenog osoblja su onemogućeni. Kartoni njenih pacijenata ostaju u nacionalnom registru, vidljivi pacijentima i ustanovama koje ih leče.',
   'The export is encrypted to the facility’s own key: you see its status, size and hash, never its content. Nothing is restricted for the facility until you close it.':
     'Izvoz je šifrovan ključem same ustanove: vidite njegov status, veličinu i heš, nikada sadržaj. Ništa se ne ograničava ustanovi dok je ne zatvorite.',
-  'The subscription is cancelled for that date unless it has ended or is cancelled already: today when the date has passed, at the end of the period when its last day is the date, otherwise automatically once the date has passed. The directors are told.':
-    'Pretplata se otkazuje za taj datum osim ako je već završena ili otkazana: danas ako je datum prošao, na kraju perioda ako je njegov poslednji dan taj datum, inače automatski kada datum prođe. Direktori se obaveštavaju.',
+  'The subscription is cancelled for that date unless it has ended or is cancelled already: as of that date when it has passed, at the end of the period when its last day is the date, otherwise automatically once the date has passed. The directors are told.':
+    'Pretplata se otkazuje za taj datum osim ako je već završena ili otkazana: sa tim datumom ako je prošao, na kraju perioda ako je njegov poslednji dan taj datum, inače automatski kada datum prođe. Direktori se obaveštavaju.',
+  'A later date withdraws the cancellation made for the earlier one, so the subscription renews until the new date. Once the subscription has ended for the earlier date, a later one needs a new subscription first.':
+    'Kasniji datum povlači otkazivanje napravljeno za raniji, pa se pretplata obnavlja do novog datuma. Kada se pretplata završi za raniji datum, za kasniji je prvo potrebna nova pretplata.',
   'Agreed end date (last day of the service)': 'Dogovoreni datum okončanja (poslednji dan usluge)',
   'As in the contract.': 'Kao u ugovoru.',
   'Shown to the facility’s directors and in the subscription’s history.':
@@ -123,6 +125,8 @@ export const offboarding: Record<string, string> = {
   'Download link': 'Veza za preuzimanje',
   'Download the export': 'Preuzmite izvoz',
   'The link, to download on another computer': 'Veza, za preuzimanje na drugom računaru',
+  'Opening it shows a page with a button: only the button downloads the file, so a link checker in an e-mail does not use it up.':
+    'Kada se otvori, prikazuje stranicu sa dugmetom: samo dugme preuzima datoteku, pa je provera veza u e-poruci ne troši.',
   'It works once, until {date}. Check the SHA-256 of the file after downloading.':
     'Radi jednom, do {date}. Posle preuzimanja proverite SHA-256 datoteke.',
   'A download link made earlier works until {date}; a new one replaces it.':
@@ -172,6 +176,8 @@ export const offboarding: Record<string, string> = {
     'Ova veza za preuzimanje nije važeća: iskorišćena je, istekla je ili nikada nije postojala.',
   'The export is no longer on the server. Start a new one.':
     'Izvoz više nije na serveru. Pokrenite novi.',
+  'The subscription has already ended. To agree a later end of the service, start a new subscription for the facility first.':
+    'Pretplata je već završena. Da biste dogovorili kasnije okončanje usluge, prvo pokrenite novu pretplatu za ustanovu.',
   'The wished end date cannot be in the past.': 'Željeni datum okončanja ne može biti u prošlosti.',
   'This is not an age public key. A public key starts with age1 and is printed by age-keygen.':
     'Ovo nije javni age ključ. Javni ključ počinje sa age1 i ispisuje ga age-keygen.',

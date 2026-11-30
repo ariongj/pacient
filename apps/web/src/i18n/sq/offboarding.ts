@@ -51,8 +51,10 @@ export const offboarding: Record<string, string> = {
     'Llogaritë e stafit të tij janë çaktivizuar. Kartelat e pacientëve të tij mbeten në regjistrin kombëtar, të dukshme për pacientët dhe për institucionet që i trajtojnë.',
   'The export is encrypted to the facility’s own key: you see its status, size and hash, never its content. Nothing is restricted for the facility until you close it.':
     'Eksporti është i enkriptuar me çelësin e vetë institucionit: ju shihni gjendjen, madhësinë dhe hash-in e tij, kurrë përmbajtjen. Asgjë nuk kufizohet për institucionin derisa ta mbyllni.',
-  'The subscription is cancelled for that date unless it has ended or is cancelled already: today when the date has passed, at the end of the period when its last day is the date, otherwise automatically once the date has passed. The directors are told.':
-    'Abonimi anulohet për atë datë, përveç nëse ka përfunduar ose është anuluar tashmë: sot nëse data ka kaluar, në fund të periudhës nëse dita e saj e fundit është kjo datë, përndryshe automatikisht pasi të kalojë data. Drejtorët njoftohen.',
+  'The subscription is cancelled for that date unless it has ended or is cancelled already: as of that date when it has passed, at the end of the period when its last day is the date, otherwise automatically once the date has passed. The directors are told.':
+    'Abonimi anulohet për atë datë, përveç nëse ka përfunduar ose është anuluar tashmë: me atë datë nëse ajo ka kaluar, në fund të periudhës nëse dita e saj e fundit është kjo datë, përndryshe automatikisht pasi të kalojë data. Drejtorët njoftohen.',
+  'A later date withdraws the cancellation made for the earlier one, so the subscription renews until the new date. Once the subscription has ended for the earlier date, a later one needs a new subscription first.':
+    'Një datë më e vonë e tërheq anulimin e bërë për datën e mëparshme, që abonimi të rinovohet deri në datën e re. Pasi abonimi të ketë përfunduar për datën e mëparshme, për një datë më të vonë duhet më parë një abonim i ri.',
   'Agreed end date (last day of the service)':
     'Data e rënë dakord e përfundimit (dita e fundit e shërbimit)',
   'As in the contract.': 'Siç është në kontratë.',
@@ -125,6 +127,8 @@ export const offboarding: Record<string, string> = {
   'Download link': 'Lidhja e shkarkimit',
   'Download the export': 'Shkarkoni eksportin',
   'The link, to download on another computer': 'Lidhja, për ta shkarkuar në një kompjuter tjetër',
+  'Opening it shows a page with a button: only the button downloads the file, so a link checker in an e-mail does not use it up.':
+    'Kur hapet, shfaq një faqe me një buton: vetëm butoni e shkarkon skedarin, kështu që kontrolli i lidhjeve në një e-mail nuk e përdor atë.',
   'It works once, until {date}. Check the SHA-256 of the file after downloading.':
     'Funksionon një herë, deri më {date}. Kontrolloni SHA-256 të skedarit pas shkarkimit.',
   'A download link made earlier works until {date}; a new one replaces it.':
@@ -175,6 +179,8 @@ export const offboarding: Record<string, string> = {
     'Kjo lidhje shkarkimi nuk është e vlefshme: është përdorur, ka skaduar ose nuk ka ekzistuar kurrë.',
   'The export is no longer on the server. Start a new one.':
     'Eksporti nuk është më në server. Nisni një të ri.',
+  'The subscription has already ended. To agree a later end of the service, start a new subscription for the facility first.':
+    'Abonimi ka përfunduar tashmë. Për të rënë dakord për një përfundim më të vonë të shërbimit, nisni më parë një abonim të ri për institucionin.',
   'The wished end date cannot be in the past.':
     'Data e dëshiruar e përfundimit nuk mund të jetë në të kaluarën.',
   'This is not an age public key. A public key starts with age1 and is printed by age-keygen.':

@@ -1,14 +1,15 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { readdir, readFile, stat } from 'node:fs/promises';
+import { readdir, readFile, rm, stat, utimes, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { Decrypter, generateX25519Identity, identityToRecipient } from 'age-encryption';
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { env } from '../src/config/env.js';
-import { db } from '../src/db/client.js';
+import { db, pool } from '../src/db/client.js';
 import {
   auditLogs,
   facilities,
+  facilityOffboardingExportPatients,
   facilityOffboardings,
   integrationClients,
   notifications,
@@ -27,6 +28,7 @@ import {
   runOffboardingWorker,
   runPendingExports,
   serviceEndOf,
+  sweepFiles,
   todayInKosovo,
   validateRecipient,
 } from '../src/modules/offboarding/offboarding.service.js';
@@ -143,16 +145,36 @@ const close = (id: string) =>
     .post(`/api/v1/admin/offboardings/${id}/close`)
     .set(bearer(admin.token))
     .set('X-Reauth-Password', reauthHeader());
-/** The export by its link, its body kept as bytes. */
+/**
+ * The export by its link, its body kept as bytes: the button of the link's page sends the form
+ * (POST, urlencoded, as a browser does).
+ */
 const download = (linkPath: string) =>
   api()
-    .get(`/api/v1${linkPath}`)
+    .post(`/api/v1${linkPath}`)
+    .type('form')
+    .send('')
     .buffer(true)
     .parse((res, callback) => {
       const chunks: Buffer[] = [];
       res.on('data', (c: Buffer) => chunks.push(c));
       res.on('end', () => callback(null, Buffer.concat(chunks)));
     });
+
+/** The patients listed for an offboarding's export. */
+const listedPatients = async (id: string) =>
+  (
+    await db
+      .select({ patientId: facilityOffboardingExportPatients.patientId })
+      .from(facilityOffboardingExportPatients)
+      .where(eq(facilityOffboardingExportPatients.offboardingId, id))
+  )
+    .map((r) => r.patientId)
+    .sort();
+const exportDir = () => path.resolve(env.OFFBOARDING_EXPORT_DIR);
+/** The files of one offboarding in the export directory. */
+const filesOf = async (id: string) =>
+  (await readdir(exportDir())).filter((f) => f.startsWith(`${id}-`)).sort();
 
 const rowOf = async (id: string) =>
   (await db.select().from(facilityOffboardings).where(eq(facilityOffboardings.id, id)))[0]!;
@@ -167,6 +189,18 @@ const auditsOf = (facilityId: string, action?: string) =>
         eq(auditLogs.resourceType, 'facility'),
         eq(auditLogs.resourceId, facilityId),
         action ? eq(auditLogs.action, action) : undefined,
+      ),
+    );
+/** The subscription's audit entries written by the system (the offboarding job). */
+const systemSteps = (subscriptionId: string) =>
+  db
+    .select()
+    .from(auditLogs)
+    .where(
+      and(
+        eq(auditLogs.action, AuditAction.SUBSCRIPTION_CHANGED),
+        eq(auditLogs.resourceId, subscriptionId),
+        sql`${auditLogs.actorUserId} IS NULL`,
       ),
     );
 const notificationsOf = (userId: string) =>
@@ -463,10 +497,25 @@ describe('the subscription and the agreed end date', () => {
         ),
       );
     expect(event).toMatchObject({ actorId: null, note: 'Agreed in the contract, clause 12.' });
+    // Audited as the system's step, in the same transaction, without the note.
+    const [ended1] = await systemSteps(c.subscriptionId!);
+    expect(ended1).toMatchObject({ actorUserId: null, actorRole: null });
+    expect(ended1!.metadata).toEqual({
+      event: 'CANCELLED',
+      facilityId: c.facility.id,
+      offboardingId: res.body.id,
+      agreedEndAt: agreed,
+    });
+    // Listed with the administrative actions (Customers and billing).
+    const listed = await api()
+      .get('/api/v1/admin/audit?category=billing&pageSize=100')
+      .set(bearer(admin.token));
+    expect((listed.body.items as { id: string }[]).some((a) => a.id === ended1!.id)).toBe(true);
     // Idempotent.
     expect(
       (await runOffboardingWorker(after, { facilityIds: [c.facility.id] })).subscriptionsEnded,
     ).toBe(0);
+    expect(await systemSteps(c.subscriptionId!)).toHaveLength(1);
   });
 
   it('cancels at the end of the period when its last day is the agreed date', async () => {
@@ -489,10 +538,24 @@ describe('the subscription and the agreed end date', () => {
     ]);
   });
 
-  it('cancels now when the agreed date has passed, and leaves an ended one alone', async () => {
+  it('ends it on the agreed date when that date has passed, and leaves an ended one alone', async () => {
     const c = await customer();
-    await scheduled(c, addDays(today(), -3));
-    expect((await subscriptionOf(c.subscriptionId!)).status).toBe('CANCELLED');
+    const agreed = addDays(today(), -20);
+    await scheduled(c, agreed);
+    const s = await subscriptionOf(c.subscriptionId!);
+    expect(s.status).toBe('CANCELLED');
+    // As the job and closing do: the end of the agreed day, not the moment of scheduling.
+    expect(s.cancelledAt?.getTime()).toBe(serviceEndOf(agreed).getTime());
+    const [changed] = await db
+      .select()
+      .from(auditLogs)
+      .where(
+        and(
+          eq(auditLogs.action, AuditAction.SUBSCRIPTION_CHANGED),
+          eq(auditLogs.resourceId, c.subscriptionId!),
+        ),
+      );
+    expect(changed).toMatchObject({ actorUserId: admin.id });
 
     const ended = await customer({
       subscription: { status: 'CANCELLED', cancelledAt: new Date() },
@@ -534,6 +597,13 @@ describe('the subscription and the agreed end date', () => {
         ),
       );
     expect(event).toMatchObject({ actorId: null });
+    const [step] = await systemSteps(c.subscriptionId!);
+    expect(step).toMatchObject({ actorUserId: null });
+    expect(step!.metadata).toMatchObject({
+      event: 'CANCELLATION_SCHEDULED',
+      offboardingId: expect.any(String),
+      agreedEndAt: agreed,
+    });
   });
 
   it('is rolled back with the subscription’s cancellation when its audit entry fails', async () => {
@@ -563,6 +633,125 @@ describe('the subscription and the agreed end date', () => {
       agreedEndAt: second,
       notes: 'The contract was extended by two weeks.',
     });
+  });
+
+  it('withdraws its own cancellation when the date moves later, and plans again', async () => {
+    const first = addDays(today(), 32);
+    const c = await customer({ subscription: { currentPeriodEnd: serviceEndOf(first) } });
+    const id = await scheduled(c, first);
+    expect((await subscriptionOf(c.subscriptionId!)).cancelAtPeriodEnd).toBe(true);
+    // The contract is extended: the subscription renews again until the new date.
+    const later = addDays(today(), 92);
+    const moved = await schedule(id, later, 'The contract was extended to the spring.');
+    expect(moved.status).toBe(200);
+    expect(moved.body).toMatchObject({ status: 'SCHEDULED', agreedEndAt: later });
+    expect(await subscriptionOf(c.subscriptionId!)).toMatchObject({
+      status: 'ACTIVE',
+      cancelAtPeriodEnd: false,
+    });
+    const history = await db
+      .select()
+      .from(subscriptionEvents)
+      .where(eq(subscriptionEvents.subscriptionId, c.subscriptionId!))
+      .orderBy(subscriptionEvents.createdAt);
+    expect(history.map((e) => e.type)).toEqual([
+      'CANCELLATION_SCHEDULED',
+      'CANCELLATION_WITHDRAWN',
+    ]);
+    expect(history[1]).toMatchObject({
+      actorId: admin.id,
+      note: 'The contract was extended to the spring.',
+    });
+    const changed = await db
+      .select()
+      .from(auditLogs)
+      .where(
+        and(
+          eq(auditLogs.action, AuditAction.SUBSCRIPTION_CHANGED),
+          eq(auditLogs.resourceId, c.subscriptionId!),
+        ),
+      );
+    expect(changed.map((a) => (a.metadata as { event: string }).event).sort()).toEqual([
+      'CANCELLATION_SCHEDULED',
+      'CANCELLATION_WITHDRAWN',
+    ]);
+    const withdrawal = changed.find(
+      (a) => (a.metadata as { event: string }).event === 'CANCELLATION_WITHDRAWN',
+    );
+    expect(withdrawal).toMatchObject({ actorUserId: admin.id });
+    expect(withdrawal!.metadata).toEqual({
+      event: 'CANCELLATION_WITHDRAWN',
+      facilityId: c.facility.id,
+      offboardingId: id,
+    });
+    const entries = await auditsOf(c.facility.id, AuditAction.FACILITY_OFFBOARDING_SCHEDULED);
+    expect(entries.map((e) => e.metadata)).toContainEqual(
+      expect.objectContaining({
+        previous: first,
+        agreedEndAt: later,
+        subscription: 'LATER',
+        cancellationWithdrawn: true,
+      }),
+    );
+    // Moved back to the period's last day, it is cancelled for it again.
+    expect((await schedule(id, first)).status).toBe(200);
+    expect((await subscriptionOf(c.subscriptionId!)).cancelAtPeriodEnd).toBe(true);
+    // Moved earlier, the cancellation stays and the job ends it on the earlier date.
+    const earlier = addDays(today(), 20);
+    expect((await schedule(id, earlier)).status).toBe(200);
+    expect((await subscriptionOf(c.subscriptionId!)).cancelAtPeriodEnd).toBe(true);
+    const [last] = (
+      await auditsOf(c.facility.id, AuditAction.FACILITY_OFFBOARDING_SCHEDULED)
+    ).filter((e) => (e.metadata as { agreedEndAt: string }).agreedEndAt === earlier);
+    expect(last!.metadata).toMatchObject({ subscription: 'ON_AGREED_DATE' });
+    expect(last!.metadata).not.toHaveProperty('cancellationWithdrawn');
+  });
+
+  it('leaves a cancellation that was there before the facility asked', async () => {
+    const first = addDays(today(), 32);
+    const c = await customer({
+      subscription: { currentPeriodEnd: serviceEndOf(first), cancelAtPeriodEnd: true },
+    });
+    const id = await scheduled(c, first);
+    expect((await schedule(id, addDays(today(), 92))).status).toBe(200);
+    expect((await subscriptionOf(c.subscriptionId!)).cancelAtPeriodEnd).toBe(true);
+    const entries = await auditsOf(c.facility.id, AuditAction.FACILITY_OFFBOARDING_SCHEDULED);
+    expect(entries.map((e) => (e.metadata as { subscription: string }).subscription)).toEqual([
+      'CANCELLED',
+      'CANCELLED',
+    ]);
+  });
+
+  it('refuses a later date once it has ended the subscription, until a new one is started', async () => {
+    const c = await customer();
+    const passed = addDays(today(), -3);
+    const id = await scheduled(c, passed);
+    expect((await subscriptionOf(c.subscriptionId!)).status).toBe('CANCELLED');
+    const refused = await schedule(id, addDays(today(), 30), 'The facility stays two more months.');
+    expect(refused.status).toBe(409);
+    expect(refused.body.error.message).toBe(
+      'The subscription has already ended. To agree a later end of the service, start a new subscription for the facility first.',
+    );
+    expect(await rowOf(id)).toMatchObject({
+      agreedEndAt: passed,
+      notes: 'Agreed in the contract, clause 12.',
+    });
+    // Another date that has passed as well corrects the date; a later one is still refused.
+    expect((await schedule(id, addDays(today(), -2))).status).toBe(200);
+    expect((await schedule(id, addDays(today(), 30))).status).toBe(409);
+    // Once the operator has started a new subscription, the end can be agreed later.
+    await db
+      .update(subscriptions)
+      .set({
+        status: 'ACTIVE',
+        cancelledAt: null,
+        currentPeriodStart: new Date(),
+        currentPeriodEnd: new Date(Date.now() + 35 * DAY),
+      })
+      .where(eq(subscriptions.id, c.subscriptionId!));
+    const moved = await schedule(id, addDays(today(), 30));
+    expect(moved.status).toBe(200);
+    expect(await subscriptionOf(c.subscriptionId!)).toMatchObject({ status: 'ACTIVE' });
   });
 
   it('refuses scheduling a withdrawn request and a note with a personal number', async () => {
@@ -654,6 +843,9 @@ describe('the export', () => {
     expect((await stat(dir)).mode & 0o777).toBe(0o700);
     const file = path.join(dir, row.exportPath!);
     expect((await stat(file)).mode & 0o777).toBe(0o600);
+    // One file: the patients of the export are listed in the database, never in a file next to it.
+    expect(await filesOf(id)).toEqual([row.exportPath]);
+    expect(await listedPatients(id)).toEqual([p1.id, p2.id].sort());
     const bytes = await readFile(file);
     expect(bytes.length).toBe(row.exportSizeBytes);
     expect(createHash('sha256').update(bytes).digest('hex')).toBe(row.exportSha256);
@@ -845,6 +1037,7 @@ describe('the export', () => {
       exportSizeBytes: before.exportSizeBytes,
     });
     await expect(stat(file)).rejects.toThrow();
+    expect(await listedPatients(id)).toEqual([]);
     const view = await mine(c.director.token);
     expect(view.body.current.export.onServer).toBe(false);
     const gone = await makeLink(c.director.token, id);
@@ -869,10 +1062,200 @@ describe('the export', () => {
     expect((await startExport(c.director.token, id)).status).toBe(202);
     await runPendingExports({ ids: [id] });
     expect((await rowOf(id)).exportStatus).toBe('READY');
-    const left = (await readdir(path.resolve(env.OFFBOARDING_EXPORT_DIR))).filter((f) =>
-      f.startsWith(id),
+    expect(await filesOf(id)).toEqual([(await rowOf(id)).exportPath]);
+  });
+
+  it('keeps an export being built through the job’s sweep, and downloads it afterwards', async () => {
+    const c = await customer();
+    const patient = await createPatient(c.facility.id);
+    const id = await scheduled(c);
+    expect((await startExport(c.director.token, id)).status).toBe(202);
+    // Hold the build at its first patient, as a large facility's export runs for hours: another
+    // connection locks a table every record is read from.
+    const holder = await pool.connect();
+    let building: Promise<number> | undefined;
+    try {
+      await holder.query('BEGIN');
+      await holder.query('LOCK TABLE allergies IN ACCESS EXCLUSIVE MODE');
+      building = runPendingExports({ ids: [id] });
+      for (let i = 0; i < 200 && !(await filesOf(id)).some((f) => f.endsWith('.partial')); i++) {
+        await new Promise((r) => setTimeout(r, 25));
+      }
+      const writing = await filesOf(id);
+      expect(writing).toHaveLength(1);
+      expect(writing[0]).toMatch(/\.ndjson\.age\.partial$/);
+      expect((await rowOf(id)).exportStatus).toBe('RUNNING');
+      // The job's sweep two hours into the build: nothing of a running export is touched.
+      await sweepFiles(new Date(Date.now() + 2 * 3_600_000));
+      expect(await filesOf(id)).toEqual(writing);
+    } finally {
+      await holder.query('COMMIT');
+      holder.release();
+    }
+    expect(await building).toBe(1);
+    const row = await rowOf(id);
+    expect(row).toMatchObject({ status: 'EXPORT_READY', exportStatus: 'READY' });
+    // The sweep after the build keeps the finished export and its list of patients.
+    await sweepFiles(new Date(Date.now() + 2 * 3_600_000));
+    expect(await filesOf(id)).toEqual([row.exportPath]);
+    const link = await makeLink(c.director.token, id);
+    const got = await download(link.body.path);
+    expect(got.status).toBe(200);
+    expect(
+      createHash('sha256')
+        .update(got.body as Buffer)
+        .digest('hex'),
+    ).toBe(row.exportSha256);
+    const perPatient = await db
+      .select()
+      .from(auditLogs)
+      .where(
+        and(eq(auditLogs.action, AuditAction.FHIR_EXPORTED), eq(auditLogs.patientId, patient.id)),
+      );
+    expect(perPatient).toHaveLength(1);
+  });
+
+  it('answers 410, never 500, when the file is gone, and leaves the link and the audit alone', async () => {
+    const c = await customer();
+    await createPatient(c.facility.id);
+    const id = await scheduled(c);
+    await startExport(c.director.token, id);
+    await runPendingExports({ ids: [id] });
+    const link = await makeLink(c.director.token, id);
+    await rm(path.join(exportDir(), (await rowOf(id)).exportPath!));
+    const page = await api().get(`/api/v1${link.body.path}`).set('Accept-Language', 'en');
+    expect(page.status).toBe(410);
+    expect(page.text).toContain('The export is no longer on the server. Start a new one.');
+    const gone = await download(link.body.path);
+    expect(gone.status).toBe(410);
+    const json = await api().post(`/api/v1${link.body.path}`).send({});
+    expect(json.status).toBe(410);
+    expect(json.body.error.message).toBe('The export is no longer on the server. Start a new one.');
+    const row = await rowOf(id);
+    expect(row.downloadTokenHash).not.toBeNull();
+    expect(row.downloadedAt).toBeNull();
+    expect(
+      await auditsOf(c.facility.id, AuditAction.FACILITY_OFFBOARDING_EXPORT_DOWNLOADED),
+    ).toHaveLength(0);
+  });
+
+  it('replaces the list of patients with a new export and forgets it with the file', async () => {
+    const c = await customer();
+    const first = await createPatient(c.facility.id);
+    const id = await scheduled(c);
+    await startExport(c.director.token, id);
+    await runPendingExports({ ids: [id] });
+    expect(await listedPatients(id)).toEqual([first.id]);
+    const second = await createPatient(c.facility.id);
+    expect((await startExport(c.director.token, id)).status).toBe(202);
+    // The list went with the export it described; the new one is listed once it is written.
+    expect(await listedPatients(id)).toEqual([]);
+    await runPendingExports({ ids: [id] });
+    expect(await listedPatients(id)).toEqual([first.id, second.id].sort());
+  });
+
+  it('takes the patient list of an export built before into the database and sweeps old lists', async () => {
+    const c = await customer();
+    const patient = await createPatient(c.facility.id);
+    const id = await scheduled(c);
+    await startExport(c.director.token, id);
+    await runPendingExports({ ids: [id] });
+    // As an export built before the list moved into the database: its ids in a file next to it.
+    const name = (await rowOf(id)).exportPath!;
+    await db
+      .delete(facilityOffboardingExportPatients)
+      .where(eq(facilityOffboardingExportPatients.offboardingId, id));
+    const legacy = path.join(exportDir(), name.replace(/\.ndjson\.age$/, '.patients'));
+    await writeFile(legacy, `${patient.id}\n`, { mode: 0o600 });
+    // And the list of an export no offboarding refers to any more.
+    const orphan = path.join(exportDir(), `${randomUUID()}-${Date.now()}.patients`);
+    await writeFile(orphan, `${patient.id}\n`, { mode: 0o600 });
+    const old = new Date(Date.now() - 2 * 3_600_000);
+    await utimes(orphan, old, old);
+
+    await sweepFiles();
+    expect(await listedPatients(id)).toEqual([patient.id]);
+    const left = await readdir(exportDir());
+    expect(left).not.toContain(path.basename(legacy));
+    expect(left).not.toContain(path.basename(orphan));
+    expect(left).toContain(name);
+    const link = await makeLink(c.director.token, id);
+    expect((await download(link.body.path)).status).toBe(200);
+    const perPatient = await db
+      .select()
+      .from(auditLogs)
+      .where(
+        and(eq(auditLogs.action, AuditAction.FHIR_EXPORTED), eq(auditLogs.patientId, patient.id)),
+      );
+    expect(perPatient).toHaveLength(1);
+  });
+
+  it('uses the link only with its page’s button: HEAD and GET change nothing', async () => {
+    const c = await customer();
+    const patient = await createPatient(c.facility.id);
+    const id = await scheduled(c);
+    await startExport(c.director.token, id);
+    await runPendingExports({ ids: [id] });
+    const link = await makeLink(c.director.token, id);
+    const before = await rowOf(id);
+    const exported = () =>
+      db
+        .select()
+        .from(auditLogs)
+        .where(
+          and(eq(auditLogs.action, AuditAction.FHIR_EXPORTED), eq(auditLogs.patientId, patient.id)),
+        );
+
+    // A link checker's HEAD.
+    const head = await api().head(`/api/v1${link.body.path}`);
+    expect(head.status).toBe(405);
+    expect(head.headers.allow).toBe('GET, POST');
+    // A mail scanner's (or a person's) GET: a page with the button, nothing downloaded.
+    const page = await api().get(`/api/v1${link.body.path}`).set('Accept-Language', 'sr');
+    expect(page.status).toBe(200);
+    expect(page.headers['content-type']).toMatch(/^text\/html/);
+    expect(page.headers['cache-control']).toBe('no-store');
+    expect(page.headers['referrer-policy']).toBe('no-referrer');
+    expect(page.headers['content-security-policy']).toContain("form-action 'self'");
+    expect(page.text).toContain('<html lang="sr">');
+    expect(page.text).toMatch(/<form method="post"[^>]*>/);
+    expect(page.text).not.toContain(link.body.path.split('/').at(-1));
+    const unknown = await api().get(
+      `/api/v1/offboarding/download/${c.director.id}.${'A'.repeat(43)}`,
     );
-    expect(left).toHaveLength(2);
+    expect(unknown.status).toBe(404);
+    expect(unknown.headers['content-type']).toMatch(/^text\/html/);
+    expect(await rowOf(id)).toMatchObject({
+      downloadTokenHash: before.downloadTokenHash,
+      downloadExpiresAt: before.downloadExpiresAt,
+      downloadedAt: null,
+    });
+    expect(
+      await auditsOf(c.facility.id, AuditAction.FACILITY_OFFBOARDING_EXPORT_DOWNLOADED),
+    ).toHaveLength(0);
+    expect(await exported()).toHaveLength(0);
+
+    // The button: a form sent from the page itself, whose no-referrer policy makes the browser
+    // send Origin: null.
+    const got = await download(link.body.path).set('Origin', 'null');
+    expect(got.status).toBe(200);
+    expect(got.headers['content-disposition']).toContain('attachment');
+    expect(
+      createHash('sha256')
+        .update(got.body as Buffer)
+        .digest('hex'),
+    ).toBe(before.exportSha256);
+    expect(await exported()).toHaveLength(1);
+    // Once: pressing it again answers a page that says why, in the reader's language.
+    const again = await download(link.body.path)
+      .set('Accept', 'text/html')
+      .set('Accept-Language', 'en');
+    expect(again.status).toBe(404);
+    expect(again.headers['content-type']).toMatch(/^text\/html/);
+    expect((again.body as Buffer).toString()).toContain(
+      'This download link is not valid: it was used, it expired or it never existed.',
+    );
+    expect(await exported()).toHaveLength(1);
   });
 
   it('removes the export when the request is withdrawn', async () => {
@@ -886,6 +1269,7 @@ describe('the export', () => {
     const files = await readdir(path.resolve(env.OFFBOARDING_EXPORT_DIR));
     expect(files).not.toContain(name);
     expect((await rowOf(id)).exportPath).toBeNull();
+    expect(await listedPatients(id)).toEqual([]);
   });
 });
 
@@ -995,6 +1379,7 @@ describe('closing', () => {
     await new Promise((r) => setTimeout(r, 50));
     expect(await readdir(path.resolve(env.OFFBOARDING_EXPORT_DIR))).not.toContain(exportName);
     expect((await rowOf(id)).exportPath).toBeNull();
+    expect(await listedPatients(id)).toEqual([]);
 
     // Patients and their records stay: the account, the record, the portal.
     const [portal] = await db.select().from(users).where(eq(users.id, patientUser.id));

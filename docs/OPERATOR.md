@@ -776,11 +776,17 @@ accounts, clinical work – until you close it (hazards H74 and H77 in
 2. **You schedule it** on the facility's page: **Schedule the end** with the end date agreed in
    the contract – the last day of the service – and a note the directors see (no patient
    information: a 10-digit number is refused). The subscription is cancelled for that date through
-   its own cancellation, unless it has ended or is cancelled already: at once when the date has
-   passed, at the end of the period when the period's last day is the date, otherwise the
-   background job ends it once the date has passed. A period that starts before the date renews
-   and is invoiced as usual; a credit for unused days is yours to give with a credit note. **Change
-   the agreed end date** moves it while the request is open. The directors are told.
+   its own cancellation, unless it has ended or is cancelled already: when the date has passed, at
+   once and as of that date (its history shows the end of the agreed day, as when the job or
+   closing ends it); at the end of the period when the period's last day is the date; otherwise
+   the background job ends it once the date has passed. A period that starts before the date
+   renews and is invoiced as usual; a credit for unused days is yours to give with a credit note.
+   **Change the agreed end date** moves it while the request is open. A later date first withdraws
+   the cancellation made since the facility asked for the end of the earlier date's period, so the
+   subscription renews – and is invoiced – until the new date; an earlier date is planned like a
+   first one. Once the subscription has ended during the offboarding, a date still to come is
+   refused: start a new subscription for the facility first, then move the date. The directors
+   are told.
 3. **The facility takes its data.** Once the end is scheduled, a director enters the facility's
    age public key (`age1…`, made with `age-keygen` on a computer of the facility, which keeps the
    secret key) and starts the export, confirming the password. A background job (`offboarding`,
@@ -791,9 +797,12 @@ accounts, clinical work – until you close it (hazards H74 and H77 in
    the operator can open it. The directors are told when it is ready (or failed: they start it
    again). A director makes a **single-use download link, valid 72 hours** (password confirmed;
    only its hash is stored, and a new link replaces the old one) and checks the SHA-256 after
-   downloading. Each download is audited once for the facility and appears in each exported
-   patient's access log as an export of their record. The file is deleted 30 days after the first
-   download, or when you close; its status, size and hash stay.
+   downloading. Opening the link – on the director's page or on another computer – shows a page
+   with one button, and only the button downloads: a mail scanner or a link preview that opens the
+   link uses nothing. Each download is audited once for the facility and appears in each exported
+   patient's access log as an export of their record (the patients of the export are listed in the
+   database, ids only). The file is deleted 30 days after the first download, or when you close;
+   its status, size and hash stay. A link whose file is gone says so and asks for a new export.
 4. **A director confirms** "We have our data, close our accounts" (password confirmed). Before
    that, the directors' page shows the work still open at the facility – patients admitted or in
    the emergency department, appointments to come, referrals waiting for it, laboratory orders
@@ -815,13 +824,18 @@ the end stays so: withdraw its cancellation or reactivate it on the same page.
 
 Every step is audited on the facility in the same transaction as the change. Scheduling,
 withdrawing and closing, the system's export and subscription steps are listed under
-**Administrative actions › Customers and billing**; the directors' steps (asking, starting the export,
+**Administrative actions › Customers and billing** – the job's end or cancellation of the
+subscription as a subscription change by the system, with the offboarding and the agreed date (its
+note is in the subscription's history); the directors' steps (asking, starting the export,
 downloading, confirming) stay in the audit trail, and the per-patient entries of a download in
 each patient's access log.
 
 **On the server.** `OFFBOARDING_EXPORT_DIR` (default `/var/lib/pacient/exports`) is created with
 mode 0700 and each file with 0600, owned by the API's user. With `deploy/compose.vps.yml` it is the
-named volume `pacienti-exports` of the `api` service. It holds only encrypted exports and the list
-of the patients in each one (ids only, for the access logs); it is not backed up and needs none:
-an export is made again from the record. Files no offboarding refers to any more (a failed removal,
-a crash) are removed by the job once they are an hour old.
+named volume `pacienti-exports` of the `api` service. It holds only encrypted exports – the list of
+the patients in each one (ids only, for their access logs) is in the database with the offboarding
+and goes with the file; it is not backed up and needs none: an export is made again from the
+record. Files no offboarding refers to any more (a failed removal, a crash) are removed by the job
+once they are an hour old, never those of an export still being built, however long that takes. A
+`.patients` file left by an export built before the list moved into the database is taken into
+the database and removed.

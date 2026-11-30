@@ -1,12 +1,34 @@
 import { createHash } from 'node:crypto';
-import { createReadStream, createWriteStream } from 'node:fs';
-import { chmod, mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { createWriteStream } from 'node:fs';
+import {
+  chmod,
+  mkdir,
+  open,
+  readdir,
+  readFile,
+  rename,
+  rm,
+  stat,
+  type FileHandle,
+} from 'node:fs/promises';
 import path from 'node:path';
 import { Readable, Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import type { ReadableStream as NodeReadableStream } from 'node:stream/web';
 import { Encrypter } from 'age-encryption';
-import { and, asc, eq, inArray, isNotNull, isNull, lte, notInArray, sql } from 'drizzle-orm';
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  inArray,
+  isNotNull,
+  isNull,
+  lte,
+  notInArray,
+  or,
+  sql,
+} from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import { env, isTest } from '../../config/env.js';
 import { db, pool, type Executor } from '../../db/client.js';
@@ -15,14 +37,17 @@ import {
   appointments,
   edVisits,
   facilities,
+  facilityOffboardingExportPatients,
   facilityOffboardings,
   labOrders,
   patients,
   referrals,
+  subscriptionEvents,
   subscriptions,
   users,
 } from '../../db/schema.js';
-import { badRequest } from '../../lib/errors.js';
+import { badRequest, conflict } from '../../lib/errors.js';
+import type { AuthContext, RequestMeta } from '../../lib/http.js';
 import { logger } from '../../lib/logger.js';
 import { recordRun, registerWorker } from '../../lib/worker-runs.js';
 import { audit, AuditAction } from '../audit/audit.service.js';
@@ -31,6 +56,7 @@ import { buildEverythingBundle } from '../fhir/fhir.service.js';
 import { notifyUsers } from '../notifications/notifications.service.js';
 import { localDate } from '../scheduling/time.js';
 import {
+  auditChange,
   directorsOf,
   endSubscription,
   lastDayOf,
@@ -108,12 +134,17 @@ export const agreedEndPassed = (agreedEndAt: string | null, now = new Date()) =>
 export type EndPlan =
   'NONE' | 'ENDED' | 'CANCELLED' | 'END_NOW' | 'AT_PERIOD_END' | 'ON_AGREED_DATE' | 'LATER';
 
+/** When the running period ends (of a trial: the trial). */
+const periodEndOf = (s: Subscription) =>
+  s.status === 'TRIAL' ? (s.trialEndsAt ?? s.currentPeriodEnd) : s.currentPeriodEnd;
+
+/** The running period's last day in Kosovo ("YYYY-MM-DD"). */
+const lastDayOfPeriod = (s: Subscription) => localDate(lastDayOf(periodEndOf(s)));
+
 export function endPlan(s: Subscription | null, agreedEndAt: string, now = new Date()): EndPlan {
   if (!s) return 'NONE';
   if (s.status === 'CANCELLED' || s.status === 'EXPIRED') return 'ENDED';
-  const periodEnd =
-    s.status === 'TRIAL' ? (s.trialEndsAt ?? s.currentPeriodEnd) : s.currentPeriodEnd;
-  const lastDay = localDate(lastDayOf(periodEnd));
+  const lastDay = lastDayOfPeriod(s);
   if (s.cancelAtPeriodEnd && lastDay <= agreedEndAt) return 'CANCELLED';
   if (serviceEndOf(agreedEndAt) <= now) return 'END_NOW';
   // A suspended subscription does not renew and can only be cancelled now: it ends on the date.
@@ -132,24 +163,120 @@ export async function lockSubscriptionOf(tx: Executor, facilityId: string) {
   return s ?? null;
 }
 
+/*
+ * The job's steps on the subscription are the system's. The subscription service audits only an
+ * administrator's changes, so the job adds the audit entry itself, without an actor, in the same
+ * transaction: the administrative audit lists them with the offboarding's other steps. The
+ * operator's note goes into the subscription's history, never into the audit.
+ */
+const auditSystemStep = (
+  tx: Executor,
+  s: Subscription,
+  o: Pick<Offboarding, 'id' | 'agreedEndAt'>,
+  event: 'CANCELLED' | 'CANCELLATION_SCHEDULED',
+) => auditChange(tx, null, s, { event, offboardingId: o.id, agreedEndAt: o.agreedEndAt });
+
 /**
  * The job schedules the cancellation at the end of the period itself (the administrator's
  * scheduling does it through changes.ts with their name): the same change, history entry and
  * notice to the directors as cancelSubscription(), written by the system.
  */
-async function cancelAtPeriodEndBySystem(tx: Executor, s: Subscription, note: string | null) {
+async function cancelAtPeriodEndBySystem(tx: Executor, s: Subscription, o: Offboarding) {
   await tx.update(subscriptions).set({ cancelAtPeriodEnd: true }).where(eq(subscriptions.id, s.id));
-  const endsAt = s.status === 'TRIAL' ? (s.trialEndsAt ?? s.currentPeriodEnd) : s.currentPeriodEnd;
+  const endsAt = periodEndOf(s);
   await recordEvent(tx, {
     subscription: s,
     type: 'CANCELLATION_SCHEDULED',
     actor: null,
     data: { endsAt },
-    note,
+    note: o.notes,
   });
+  await auditSystemStep(tx, s, o, 'CANCELLATION_SCHEDULED');
   await notifyDirectors(tx, s.facilityId, 'Your facility’s subscription will end on {date}', {
     date: endsAt,
   });
+}
+
+/**
+ * What the offboarding did to the subscription for its agreed date, read from the subscription's
+ * history (the offboarding row records no more than the date):
+ *  - CANCELLATION: the cancellation at the end of the period that is set now ends it on the
+ *    agreed date and was made since the facility asked – by scheduling or by the job;
+ *  - ENDED: the subscription ended since the facility asked – as of the agreed date by scheduling
+ *    or the job, through that cancellation, or by an administrator's own end meanwhile;
+ *  - null: neither (or no date agreed yet): what is there was the subscription's before, and stays.
+ */
+async function ownSubscriptionStep(
+  executor: Executor,
+  s: Subscription | null,
+  o: Pick<Offboarding, 'agreedEndAt' | 'requestedAt'>,
+): Promise<'CANCELLATION' | 'ENDED' | null> {
+  if (!s || !o.agreedEndAt) return null;
+  const ended = s.status === 'CANCELLED' || s.status === 'EXPIRED';
+  if (!ended && !(s.cancelAtPeriodEnd && lastDayOfPeriod(s) === o.agreedEndAt)) return null;
+  const types = ended
+    ? (['CANCELLED', 'EXPIRED'] as const)
+    : (['CANCELLATION_SCHEDULED', 'CANCELLATION_WITHDRAWN'] as const);
+  const [last] = await executor
+    .select({ type: subscriptionEvents.type, createdAt: subscriptionEvents.createdAt })
+    .from(subscriptionEvents)
+    .where(
+      and(
+        eq(subscriptionEvents.subscriptionId, s.id),
+        inArray(subscriptionEvents.type, [...types]),
+      ),
+    )
+    .orderBy(desc(subscriptionEvents.createdAt))
+    .limit(1);
+  if (!last || last.createdAt < o.requestedAt) return null;
+  if (ended) return 'ENDED';
+  return last.type === 'CANCELLATION_SCHEDULED' ? 'CANCELLATION' : null;
+}
+
+export const SUBSCRIPTION_ENDED =
+  'The subscription has already ended. To agree a later end of the service, start a new subscription for the facility first.';
+
+/**
+ * Moving the agreed date: what this offboarding did to the subscription for the earlier date is
+ * planned again for the new one. A later date withdraws the cancellation it set for the end of the
+ * earlier period, so the subscription renews (and is invoiced) until the new date; endPlan then
+ * plans the new date as for a first one. An ended subscription cannot run again by itself: once
+ * it has ended during the offboarding, a date still to come is refused until the administrator
+ * starts a new subscription (another date that has passed only corrects the date). The first
+ * date, and a date that needs nothing undone, change nothing here.
+ */
+export async function replanForMovedDate(
+  tx: Executor,
+  o: Offboarding,
+  s: Subscription | null,
+  input: { agreedEndAt: string; note: string },
+  ctx: Pick<AuthContext, 'userId' | 'role' | 'facilityId'>,
+  meta: RequestMeta,
+): Promise<{ s: Subscription | null; cancellationWithdrawn: boolean }> {
+  const own = await ownSubscriptionStep(tx, s, o);
+  if (own === 'ENDED' && !agreedEndPassed(input.agreedEndAt)) {
+    throw conflict(SUBSCRIPTION_ENDED);
+  }
+  if (own !== 'CANCELLATION' || input.agreedEndAt <= o.agreedEndAt!) {
+    return { s, cancellationWithdrawn: false };
+  }
+  // The subscription's own withdrawal (flag, history with the note, audit), by the administrator
+  // who moved the date. changes.ts withdrawCancellation refuses while an end is agreed – alone it
+  // would be undone by the job – but here the agreement itself changed. The directors hear of the
+  // new date from the scheduling's notice, not that their subscription "will continue".
+  const [updated] = await tx
+    .update(subscriptions)
+    .set({ cancelAtPeriodEnd: false })
+    .where(eq(subscriptions.id, s!.id))
+    .returning();
+  await recordEvent(tx, {
+    subscription: s!,
+    type: 'CANCELLATION_WITHDRAWN',
+    actor: ctx,
+    note: input.note,
+  });
+  await auditChange(tx, ctx, s!, { event: 'CANCELLATION_WITHDRAWN', offboardingId: o.id }, meta);
+  return { s: updated!, cancellationWithdrawn: true };
 }
 
 /* ------------------------------------------------------------------ the export recipient ---- */
@@ -191,30 +318,27 @@ export async function exportDir(): Promise<string> {
 }
 
 const EXPORT_SUFFIX = '.ndjson.age';
-const MANIFEST_SUFFIX = '.patients';
 const PARTIAL_SUFFIX = '.partial';
+/** The list of patients that earlier builds wrote next to an export (now in the database). */
+const LEGACY_LIST_SUFFIX = '.patients';
 /** The files of one export: generated names only, never a path from outside. */
 const FILE_NAME = /^[0-9a-f-]{36}-\d{13}\.ndjson\.age$/;
+const PATIENT_ID = /^[0-9a-f-]{36}$/;
 
-/**
- * The patients of an export, one id per line, next to it: each patient's access log records the
- * download (as EXPORT), and the encrypted file cannot be read on the server to find out who is in
- * it. Ids only; deleted with the export.
- */
-const manifestOf = (exportName: string) =>
-  exportName.slice(0, -EXPORT_SUFFIX.length) + MANIFEST_SUFFIX;
+const legacyListOf = (exportName: string) =>
+  exportName.slice(0, -EXPORT_SUFFIX.length) + LEGACY_LIST_SUFFIX;
 
 async function filePath(name: string) {
   if (!FILE_NAME.test(name)) throw new Error('Unexpected export file name');
   return path.join(await exportDir(), name);
 }
 
-/** Removes an export and its list of patients; a file already gone is not an error. */
+/** Removes an export (and a list of patients an older build left next to it); gone is no error. */
 export async function removeExportFiles(name: string | null | undefined): Promise<void> {
   if (!name || !FILE_NAME.test(name)) return;
   const dir = await exportDir();
   await rm(path.join(dir, name), { force: true });
-  await rm(path.join(dir, manifestOf(name)), { force: true });
+  await rm(path.join(dir, legacyListOf(name)), { force: true });
 }
 
 /** The same, after the transaction that forgot the file: a failure is left to the job's sweep. */
@@ -224,13 +348,72 @@ export function removeExportFilesLater(name: string | null | undefined) {
   );
 }
 
-/** The patient ids listed next to an export. */
-export async function exportedPatients(exportName: string): Promise<string[]> {
-  const text = await readFile(path.join(await exportDir(), manifestOf(exportName)), 'utf8');
-  const ids = text.split('\n').filter(Boolean);
-  if (ids.some((id) => !/^[0-9a-f-]{36}$/.test(id))) throw new Error('Unreadable patient list');
+/* ------------------------------------------------------------------ the list of patients ---- */
+
+/*
+ * The patients of an export (ids only) are kept in facility_offboarding_export_patients: each
+ * patient's access log records the download as an export of their record, and the encrypted file
+ * cannot be read on the server to find out who is in it. In the database the clean-up of the
+ * export directory can never separate the list from its file: it is written in the transaction
+ * that marks the export ready, and forgotten in each transaction that forgets the file (a new
+ * export, withdrawing, closing, 30 days after the download).
+ */
+
+const ROWS_PER_INSERT = 5000;
+
+async function insertExportPatients(executor: Executor, offboardingId: string, ids: string[]) {
+  for (let i = 0; i < ids.length; i += ROWS_PER_INSERT) {
+    await executor
+      .insert(facilityOffboardingExportPatients)
+      .values(ids.slice(i, i + ROWS_PER_INSERT).map((patientId) => ({ offboardingId, patientId })))
+      .onConflictDoNothing();
+  }
+}
+
+/** Forgets the list of an offboarding's export, in the transaction that forgets the file. */
+export async function forgetExportPatients(executor: Executor, offboardingId: string) {
+  await executor
+    .delete(facilityOffboardingExportPatients)
+    .where(eq(facilityOffboardingExportPatients.offboardingId, offboardingId));
+}
+
+/**
+ * An export built before the list moved into the database kept it in a file next to it, one id
+ * per line: its ids are taken into the table (null when there is no such file). The caller
+ * removes the file once that is committed.
+ */
+async function adoptLegacyList(
+  executor: Executor,
+  offboardingId: string,
+  exportName: string,
+): Promise<string[] | null> {
+  let text: string;
+  try {
+    text = await readFile(path.join(await exportDir(), legacyListOf(exportName)), 'utf8');
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === 'ENOENT') return null;
+    throw err;
+  }
+  const ids = [...new Set(text.split('\n').filter((id) => PATIENT_ID.test(id)))];
+  await insertExportPatients(executor, offboardingId, ids);
   return ids;
 }
+
+/** The patients of an offboarding's current export, for the download's per-patient entries. */
+export async function exportedPatients(
+  executor: Executor,
+  o: Pick<Offboarding, 'id' | 'exportPath'>,
+): Promise<string[]> {
+  const rows = await executor
+    .select({ id: facilityOffboardingExportPatients.patientId })
+    .from(facilityOffboardingExportPatients)
+    .where(eq(facilityOffboardingExportPatients.offboardingId, o.id));
+  if (rows.length || !o.exportPath) return rows.map((r) => r.id);
+  // Until the job's sweep has taken it in, an older export's list is still next to its file.
+  return (await adoptLegacyList(executor, o.id, o.exportPath)) ?? [];
+}
+
+/* ------------------------------------------------------------------ the file ---------------- */
 
 /** Whether the export file is still on the server. */
 export async function exportFileExists(name: string | null): Promise<boolean> {
@@ -242,9 +425,18 @@ export async function exportFileExists(name: string | null): Promise<boolean> {
   }
 }
 
-/** A read stream of an export, for the director's download. */
-export async function openExport(name: string) {
-  return createReadStream(await filePath(name));
+/**
+ * The export opened for the director's download, or null when the file is gone. Opened inside the
+ * download's transaction, before the link is used up: an open file stays readable even if the job
+ * or a closing removes it while it is sent.
+ */
+export async function openExport(name: string): Promise<FileHandle | null> {
+  try {
+    return await open(await filePath(name), 'r');
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === 'ENOENT') return null;
+    throw err;
+  }
 }
 
 /* ------------------------------------------------------------------ building the export ----- */
@@ -389,10 +581,10 @@ export interface ExportResult {
 
 /**
  * Builds the export of one offboarding whose export is RUNNING: the patients of the facility now,
- * one encrypted file under OFFBOARDING_EXPORT_DIR and the list of its patients next to it. When
- * it is written, the offboarding records size, hash and file (EXPORT_READY), audited by the system
- * with size and hash only, and the directors are told. When the offboarding changed meanwhile
- * (withdrawn, closed, another export started) the files are removed. A failure marks the export
+ * in one encrypted file under OFFBOARDING_EXPORT_DIR. When it is written, one transaction records
+ * size, hash and file (EXPORT_READY) with the list of its patients, audited by the system with
+ * size and hash only, and the directors are told. When the offboarding changed meanwhile
+ * (withdrawn, closed, another export started) the file is removed. A failure marks the export
  * FAILED, tells the directors and is thrown for the job's record (its text, never content).
  * Returns null when there was nothing to build here.
  */
@@ -423,10 +615,6 @@ export async function buildExport(id: string): Promise<ExportResult | null> {
     const counts = { patients: 0, resources: 0, documents: 0 };
     try {
       const ids = await patientsOf(o.facilityId);
-      await writeFile(path.join(dir, manifestOf(name)), ids.map((p) => `${p}\n`).join(''), {
-        flag: 'wx',
-        mode: 0o600,
-      });
       const written = await writeEncrypted(
         partial,
         recipient,
@@ -454,6 +642,10 @@ export async function buildExport(id: string): Promise<ExportResult | null> {
           )
           .returning({ id: facilityOffboardings.id });
         if (!done) return false;
+        // The list goes with the file it describes: a replaced export's list was forgotten when
+        // this one was started, and nothing is listed for an export that never became ready.
+        await forgetExportPatients(tx, o.id);
+        await insertExportPatients(tx, o.id, ids);
         // The system's entry is listed in the administrative audit: size and hash only.
         await audit(
           {
@@ -478,7 +670,7 @@ export async function buildExport(id: string): Promise<ExportResult | null> {
       return { ...counts, sizeBytes: written.sizeBytes };
     } catch (err) {
       await rm(partial, { force: true }).catch(() => undefined);
-      await removeExportFiles(name).catch(() => undefined);
+      await rm(target, { force: true }).catch(() => undefined);
       await db.transaction(async (tx) => {
         const [failed] = await tx
           .update(facilityOffboardings)
@@ -772,11 +964,14 @@ export interface OffboardingRunResult {
 /**
  * One pass of the job (besides the exports, which are built in their own runs):
  *  - a subscription whose agreed end date has passed ends on that date, through the subscription
- *    service's end (history, directors told), written by the system; one whose running period
- *    ends with the agreed date is cancelled at the end of the period, so that it does not renew;
- *  - an export downloaded 30 days ago is deleted (its status, size and hash stay);
+ *    service's end (history, directors told), written and audited by the system; one whose
+ *    running period ends with the agreed date is cancelled at the end of the period, so that it
+ *    does not renew;
+ *  - an export downloaded 30 days ago is deleted with its list of patients (its status, size and
+ *    hash stay);
  *  - files in the export directory that no offboarding refers to any more (left by a failed
- *    removal, a crash or a closed offboarding) are deleted after an hour.
+ *    removal, a crash or a closed offboarding) are deleted after an hour, never those of an
+ *    export still being built (sweepFiles).
  * Idempotent; each subscription in its own transaction.
  */
 export async function runOffboardingWorker(
@@ -823,9 +1018,10 @@ export async function runOffboardingWorker(
             now,
             note: o.notes,
           });
+          await auditSystemStep(tx, s!, o, 'CANCELLED');
           result.subscriptionsEnded++;
         } else if (plan === 'AT_PERIOD_END') {
-          await cancelAtPeriodEndBySystem(tx, s!, o.notes);
+          await cancelAtPeriodEndBySystem(tx, s!, o);
           result.cancellationsScheduled++;
         }
       });
@@ -851,11 +1047,15 @@ export async function runOffboardingWorker(
       ),
     );
   for (const e of expired) {
-    const [forgotten] = await db
-      .update(facilityOffboardings)
-      .set({ exportPath: null, downloadTokenHash: null, downloadExpiresAt: null })
-      .where(and(eq(facilityOffboardings.id, e.id), eq(facilityOffboardings.exportPath, e.path!)))
-      .returning({ id: facilityOffboardings.id });
+    const forgotten = await db.transaction(async (tx) => {
+      const [row] = await tx
+        .update(facilityOffboardings)
+        .set({ exportPath: null, downloadTokenHash: null, downloadExpiresAt: null })
+        .where(and(eq(facilityOffboardings.id, e.id), eq(facilityOffboardings.exportPath, e.path!)))
+        .returning({ id: facilityOffboardings.id });
+      if (row) await forgetExportPatients(tx, e.id);
+      return Boolean(row);
+    });
     if (!forgotten) continue;
     await removeExportFiles(e.path);
     result.filesDeleted++;
@@ -873,25 +1073,44 @@ export async function runOffboardingWorker(
 /**
  * Deletes export files that no offboarding refers to (and stray partial files) once they are an
  * hour old: the export of a closed or withdrawn offboarding, one downloaded 30 days ago, one whose
- * removal failed. A file being written is younger than an hour, or its offboarding still refers
- * to it once written.
+ * removal failed or whose build crashed. The files of an export still being built are never
+ * touched, however long the build runs (its offboarding is RUNNING). A list of patients an older
+ * build left next to an export is taken into the database and removed.
  */
 export async function sweepFiles(now = new Date()): Promise<number> {
   const dir = await exportDir();
   const names = await readdir(dir);
   if (!names.length) return 0;
-  const kept = await db
-    .select({ path: facilityOffboardings.exportPath })
+  const rows = await db
+    .select({
+      id: facilityOffboardings.id,
+      path: facilityOffboardings.exportPath,
+      exportStatus: facilityOffboardings.exportStatus,
+    })
     .from(facilityOffboardings)
-    .where(isNotNull(facilityOffboardings.exportPath));
-  const keep = new Set(kept.flatMap((k) => (k.path ? [k.path, manifestOf(k.path)] : [])));
+    .where(
+      or(
+        isNotNull(facilityOffboardings.exportPath),
+        eq(facilityOffboardings.exportStatus, 'RUNNING'),
+      ),
+    );
+  const kept = new Map(rows.flatMap((r) => (r.path ? [[r.path, r.id] as const] : [])));
+  const legacyLists = new Map([...kept].map(([file, id]) => [legacyListOf(file), { file, id }]));
+  const running = new Set(rows.filter((r) => r.exportStatus === 'RUNNING').map((r) => r.id));
   let deleted = 0;
   for (const name of names) {
-    if (keep.has(name)) continue;
+    // Every file of an export is named after its offboarding: '<offboarding id>-<time>…'.
+    if (kept.has(name) || running.has(name.slice(0, 36))) continue;
+    const full = path.join(dir, name);
+    const legacy = legacyLists.get(name);
+    if (legacy) {
+      await db.transaction((tx) => adoptLegacyList(tx, legacy.id, legacy.file));
+      await rm(full, { force: true });
+      continue;
+    }
     const exportFile =
       name.endsWith(EXPORT_SUFFIX) || name.endsWith(EXPORT_SUFFIX + PARTIAL_SUFFIX);
-    if (!exportFile && !name.endsWith(MANIFEST_SUFFIX)) continue;
-    const full = path.join(dir, name);
+    if (!exportFile && !name.endsWith(LEGACY_LIST_SUFFIX)) continue;
     try {
       const info = await stat(full);
       if (!info.isFile() || now.getTime() - info.mtimeMs < HOUR) continue;

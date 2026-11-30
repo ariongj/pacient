@@ -98,7 +98,11 @@ import { legalRouter } from './modules/platform/legal.routes.js';
 import { platformRouter } from './modules/platform/platform.routes.js';
 import { opsRouter } from './modules/platform/operations.routes.js';
 import { operatorRequestsRouter } from './modules/requests/requests.routes.js';
-import { offboardingRouter, withoutLinkToken } from './modules/offboarding/offboarding.routes.js';
+import {
+  isLinkDownload,
+  offboardingRouter,
+  withoutLinkToken,
+} from './modules/offboarding/offboarding.routes.js';
 import { labWorkRouter } from './modules/lab/work.routes.js';
 import { promsRouter } from './modules/proms/proms.routes.js';
 
@@ -141,7 +145,10 @@ export function createApp(): Express {
       if (
         !['GET', 'HEAD', 'OPTIONS'].includes(req.method) &&
         origin !== undefined &&
-        !env.CORS_ORIGINS.includes(origin)
+        !env.CORS_ORIGINS.includes(origin) &&
+        // A facility export's download link is authorised by its token alone, never by a cookie;
+        // its page's form comes from the API's own address with Origin "null" (no referrer).
+        !isLinkDownload(req.path)
       ) {
         next(forbidden('Request origin is not allowed'));
         return;

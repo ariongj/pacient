@@ -214,9 +214,16 @@ function ScheduleForm({ o, onDone }: { o: AdminOffboarding; onDone: () => void }
     <form onSubmit={submit} className="stack">
       <p style={{ margin: 0 }}>
         {t(
-          'The subscription is cancelled for that date unless it has ended or is cancelled already: today when the date has passed, at the end of the period when its last day is the date, otherwise automatically once the date has passed. The directors are told.',
+          'The subscription is cancelled for that date unless it has ended or is cancelled already: as of that date when it has passed, at the end of the period when its last day is the date, otherwise automatically once the date has passed. The directors are told.',
         )}
       </p>
+      {o.agreedEndAt && (
+        <p style={{ margin: 0 }}>
+          {t(
+            'A later date withdraws the cancellation made for the earlier one, so the subscription renews until the new date. Once the subscription has ended for the earlier date, a later one needs a new subscription first.',
+          )}
+        </p>
+      )}
       <TextField
         label={t('Agreed end date (last day of the service)')}
         name="agreedEndAt"

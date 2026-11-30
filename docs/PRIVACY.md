@@ -67,9 +67,11 @@ records of the patients whose primary facility it is (a FHIR `Patient/$everythin
 with the metadata of their documents; the documents themselves stay in the national record). The
 file is encrypted on the server to the facility's own age public key, so the operator, which only
 sees its status, size and SHA-256, cannot read it; a director downloads it with a single-use link
-valid 72 hours. Each download is recorded once for the facility and as an export in each
-patient's access log. The file and the list of its patients (ids only) are deleted 30 days after
-the first download or when the offboarding is closed. Nothing is removed from the national record:
+valid 72 hours, which only its page's button uses (opening the link records nothing). Each
+download is recorded once for the facility and as an export in each patient's access log. The
+file, and the list of its patients kept in the database for those entries (ids only), are deleted
+30 days after the first download, when a new export replaces it, when the request is withdrawn or
+when the offboarding is closed. Nothing is removed from the national record:
 the patients keep their records and portal accounts (`apps/api/src/modules/offboarding/`,
 docs/OPERATOR.md, Ending a customer).
 

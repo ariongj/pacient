@@ -151,8 +151,9 @@ export function recipientProblem(raw: string): string | undefined {
 
 /**
  * The full address of a download link the server gave as a path under the API. The link itself is
- * the credential (single-use, 72 hours, only its hash on the server): a browser downloads it as a
- * plain link, on this computer or another one, without the session.
+ * the credential (single-use, 72 hours, only its hash on the server), without the session: a form
+ * sent to it (POST) downloads the file, here or on another computer, where opening the address
+ * shows a page with that form. Opening it alone, as link checkers do, uses nothing.
  */
 export const downloadUrl = (path: string) =>
   new URL(`${API_BASE}${path}`, window.location.origin).href;

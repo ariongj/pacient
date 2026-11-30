@@ -10,7 +10,9 @@ import { conflict, forbidden, notFound } from '../../lib/errors.js';
  * Keep this list complete: a test compares it with the database's foreign keys, so a new table
  * that references patients cannot be forgotten. Deliberately excluded:
  *  - audit_logs – the audit trail is never rewritten; merge lineage explains its history;
- *  - patient_merges and patients.merged_into_id – the lineage itself.
+ *  - patient_merges and patients.merged_into_id – the lineage itself;
+ *  - facility_offboarding_export_patients – the records in a facility's export file as it was
+ *    written (for the access-log entries of its download), deleted with the file.
  */
 export const PATIENT_TABLES = [
   'admissions',
@@ -105,6 +107,7 @@ export const EXCLUDED_REFERENCES = [
   'patient_merges.survivor_id',
   'patient_merges.merged_id',
   'patients.merged_into_id',
+  'facility_offboarding_export_patients.patient_id',
 ];
 
 /** Human labels for the counts shown to the director (no clinical content, counts only). */

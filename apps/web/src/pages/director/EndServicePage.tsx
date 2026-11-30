@@ -379,10 +379,10 @@ function ReadyExport({ o, linkHours }: { o: DirectorOffboarding; linkHours: numb
   const link = useDownloadLink();
   const qc = useQueryClient();
   const [replacing, setReplacing] = useState(false);
-  /** The link shown here was opened: it works once, so it is not offered again. */
-  const [opened, setOpened] = useState<string | null>(null);
+  /** The link shown here was sent: it works once, so it is not offered again. */
+  const [sent, setSent] = useState<string | null>(null);
   const url = link.data ? downloadUrl(link.data.path) : null;
-  const used = url !== null && opened === url;
+  const used = url !== null && sent === url;
   useEffect(() => {
     if (!used) return;
     // The download is recorded once the server sends the file; show it shortly after.
@@ -430,34 +430,54 @@ function ReadyExport({ o, linkHours }: { o: DirectorOffboarding; linkHours: numb
               )}
             </p>
           )}
-          {url && link.data && !used ? (
-            <Alert tone="success" title={t('Download link')}>
+          {url && link.data ? (
+            <Alert
+              tone={used ? 'info' : 'success'}
+              title={used ? t('The link was used.') : t('Download link')}
+            >
               <div className="stack">
-                <p style={{ margin: 0 }}>
-                  <a href={url} download rel="noreferrer" onClick={() => setOpened(url)}>
+                {/*
+                 * Only sending this form (POST) uses the link: a link checker or preview that
+                 * fetches the address uses nothing. The browser saves the file as it arrives. The
+                 * form stays in the page while it is sent; only its button is disabled after.
+                 */}
+                <form
+                  method="post"
+                  action={url}
+                  onSubmit={() => window.setTimeout(() => setSent(url), 0)}
+                  style={{ alignItems: 'flex-start' }}
+                >
+                  <Button type="submit" disabled={used}>
                     {t('Download the export')}
-                  </a>
-                </p>
-                <TextField
-                  label={t('The link, to download on another computer')}
-                  name="download-link"
-                  readOnly
-                  value={url}
-                  onFocus={(ev) => ev.currentTarget.select()}
-                />
-                <p style={{ margin: 0 }}>
-                  {t(
-                    'It works once, until {date}. Check the SHA-256 of the file after downloading.',
-                    { date: formatDateTime(link.data.expiresAt) },
-                  )}
-                </p>
+                  </Button>
+                </form>
+                {used ? (
+                  <p style={{ margin: 0 }}>
+                    {t(
+                      'Check that the SHA-256 of the downloaded file is the one above. If the download broke off, make a new link.',
+                    )}
+                  </p>
+                ) : (
+                  <>
+                    <TextField
+                      label={t('The link, to download on another computer')}
+                      name="download-link"
+                      readOnly
+                      value={url}
+                      onFocus={(ev) => ev.currentTarget.select()}
+                      hint={t(
+                        'Opening it shows a page with a button: only the button downloads the file, so a link checker in an e-mail does not use it up.',
+                      )}
+                    />
+                    <p style={{ margin: 0 }}>
+                      {t(
+                        'It works once, until {date}. Check the SHA-256 of the file after downloading.',
+                        { date: formatDateTime(link.data.expiresAt) },
+                      )}
+                    </p>
+                  </>
+                )}
               </div>
-            </Alert>
-          ) : used ? (
-            <Alert tone="info" title={t('The link was used.')}>
-              {t(
-                'Check that the SHA-256 of the downloaded file is the one above. If the download broke off, make a new link.',
-              )}
             </Alert>
           ) : (
             <p style={{ margin: 0 }}>

@@ -238,4 +238,21 @@ export const platform: Record<string, string> = {
   'Message on a request to the operator': 'Mesazh në një kërkesë për operatorin',
   'Request status changed': 'Statusi i kërkesës u ndryshua',
   'Password confirmed for a sensitive action': 'Fjalëkalimi u konfirmua për një veprim të ndjeshëm',
+  // Audit labels of the actions added in round 3 (change requests, notices, ending a customer).
+  'Subscription change requested': 'U kërkua një ndryshim i abonimit',
+  'Subscription change approved': 'Ndryshimi i abonimit u miratua',
+  'Subscription change declined': 'Ndryshimi i abonimit u refuzua',
+  'Subscription change request withdrawn': 'Kërkesa për ndryshimin e abonimit u tërhoq',
+  'Notice published': 'U publikua një njoftim',
+  'Notice withdrawn': 'Njoftimi u tërhoq',
+  'IP addresses and browsers removed from old acceptances':
+    'Adresat IP dhe shfletuesit u hoqën nga pranimet e vjetra',
+  'End of service requested': 'U kërkua përfundimi i shërbimit',
+  'End of service scheduled': 'Përfundimi i shërbimit u planifikua',
+  'Facility export started': 'Eksporti i të dhënave të institucionit filloi',
+  'Facility export ready': 'Eksporti i të dhënave të institucionit është gati',
+  'Facility export downloaded': 'Eksporti i të dhënave të institucionit u shkarkua',
+  'Closing confirmed by the facility': 'Mbyllja u konfirmua nga institucioni',
+  'Service ended for the facility': 'Shërbimi përfundoi për institucionin',
+  'End of service withdrawn': 'Kërkesa për përfundimin e shërbimit u tërhoq',
 };

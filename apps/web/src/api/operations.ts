@@ -102,6 +102,8 @@ const WORKER_LABELS: Record<string, () => string> = {
   'access-reviews': () => t('Access reviews'),
   'charge-capture': () => t('Charge capture'),
   surveillance: () => t('Disease surveillance'),
+  'notice-reminders': () => t('Maintenance reminders'),
+  offboarding: () => t('Facility data exports'),
   watchdog: () => t('Watchdog'),
 };
 

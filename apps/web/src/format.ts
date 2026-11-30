@@ -402,5 +402,21 @@ export const ACTION_LABELS: Record<string, string> = {
   'operator_request.message': 'Message on a request to the operator',
   'operator_request.status_changed': 'Request status changed',
   'auth.reauthenticated': 'Password confirmed for a sensitive action',
+  // Running customers (round 3): change requests, notices, operator data, ending a customer.
+  'subscription.change_requested': 'Subscription change requested',
+  'subscription.change_approved': 'Subscription change approved',
+  'subscription.change_declined': 'Subscription change declined',
+  'subscription.change_withdrawn': 'Subscription change request withdrawn',
+  'platform.notice_published': 'Notice published',
+  'platform.notice_withdrawn': 'Notice withdrawn',
+  'privacy.acceptance_network_minimised': 'IP addresses and browsers removed from old acceptances',
+  'facility.offboarding_requested': 'End of service requested',
+  'facility.offboarding_scheduled': 'End of service scheduled',
+  'facility.offboarding_export_started': 'Facility export started',
+  'facility.offboarding_export_ready': 'Facility export ready',
+  'facility.offboarding_export_downloaded': 'Facility export downloaded',
+  'facility.offboarding_confirmed': 'Closing confirmed by the facility',
+  'facility.offboarding_closed': 'Service ended for the facility',
+  'facility.offboarding_withdrawn': 'End of service withdrawn',
 };
 export const actionLabel = (a: string) => (ACTION_LABELS[a] ? t(ACTION_LABELS[a]) : humanize(a));

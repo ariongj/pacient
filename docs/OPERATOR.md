@@ -150,6 +150,10 @@ working with patient records. Only two things depend on it:
 
 Patients never count as seats. See hazard H74 in [CLINICAL-SAFETY.md](CLINICAL-SAFETY.md).
 
+## Change requests from directors
+
+To be written.
+
 ## Invoices and payments
 
 Invoices are numbered without gaps per year (`PAC-2026-00001`; the prefix is an operator setting).
@@ -391,6 +395,10 @@ on; issued invoices and published legal texts do not change.
 until the time you set. Open sessions pick up a new or changed notice within a few minutes (or
 when the window gets focus), the line disappears at its end time, and it is never printed.
 
+## Notices and maintenance
+
+To be written.
+
 ## Terms of use and privacy notice
 
 Each text has versions, each version one text per language (Albanian, Serbian, English). Start a
@@ -617,3 +625,11 @@ is left behind; an earlier `recover.txt` is never overwritten.
 4. E-mail works: **System health › Send a test e-mail** arrives, and not in the spam folder.
 5. A second administrator exists.
 6. Backups run and a restore was verified ([GO-LIVE.md](GO-LIVE.md), step 6).
+
+## Starting a customer
+
+To be written.
+
+## Ending a customer
+
+To be written.

@@ -59,6 +59,9 @@ import { sqAgreements } from './sq-agreements.js';
 import { sqOperatorrequests } from './sq-operatorrequests.js';
 import { sqAdminsecurity } from './sq-adminsecurity.js';
 import { sqOperations } from './sq-operations.js';
+import { sqChangerequests } from './sq-changerequests.js';
+import { sqNotices } from './sq-notices.js';
+import { sqOffboarding } from './sq-offboarding.js';
 
 export const sq: Record<string, string> = {
   ...sqCore,
@@ -122,4 +125,7 @@ export const sq: Record<string, string> = {
   ...sqOperatorrequests,
   ...sqAdminsecurity,
   ...sqOperations,
+  ...sqChangerequests,
+  ...sqNotices,
+  ...sqOffboarding,
 };

@@ -21,6 +21,13 @@ import { createInvitedUser } from '../auth/invitations.js';
 import { ensureDefaultChannels } from '../channels/channels.routes.js';
 import { FacilityInput } from '../facilities/facilities.routes.js';
 import { lockInvoiceEmails, withdrawInvoiceEmails } from './billing-documents.js';
+import {
+  cancelSubscription,
+  changeSubscription,
+  loadPlan,
+  reactivateSubscription,
+  withdrawCancellation,
+} from './changes.js';
 import { BillingProfileInput, saveBillingProfile } from './profile.routes.js';
 import {
   accountOf,
@@ -28,9 +35,6 @@ import {
   addLocalDays,
   assertSeatAvailable,
   auditChange,
-  cancellationDue,
-  endAsScheduled,
-  endSubscription,
   eventsOf,
   inTrialWindow,
   invoiceLines,
@@ -39,15 +43,12 @@ import {
   lockInvoice,
   monthlyValueCents,
   notifyDirectors,
-  notifyLifted,
-  overdueInvoices,
   overdueWhere,
   periodFrom,
   periodMatchesCycle,
   planPrice,
   presentInvoice,
   recordEvent,
-  recordScheduledCycle,
   restoreStanding,
   seatLimitOf,
   seatsUsed,
@@ -324,16 +325,6 @@ adminBillingRouter.get('/organizations/:facilityId', async (req, res) => {
   res.json(await organizationDetail(facilityId));
 });
 
-async function loadPlan(executor: Executor, planId: string, mustBeActive = true) {
-  const [plan] = await executor
-    .select()
-    .from(subscriptionPlans)
-    .where(eq(subscriptionPlans.id, planId));
-  if (!plan) throw badRequest('Plan not found');
-  if (mustBeActive && !plan.isActive) throw badRequest('This plan is no longer offered');
-  return plan;
-}
-
 const StartInput = z.object({
   planId: z.string().uuid(),
   billingCycle: Cycle.default('MONTHLY'),
@@ -597,130 +588,11 @@ const ChangeInput = z
     'Nothing to change',
   );
 
-/**
- * Plan, seats and price change now (the next invoice uses them). A new billing cycle waits for
- * the renewal: the running period was invoiced with its cycle and price and keeps them – also when
- * its invoice is voided and issued again. It is stored as a scheduled change with the price per
- * new cycle, and choosing the current cycle again withdraws it. A trial has no invoiced period, so
- * its cycle changes at once.
- */
+/** Plan, seats, price and billing cycle (changes.ts: changeSubscription). */
 adminBillingRouter.post('/subscriptions/:id/change', async (req, res) => {
   const input = parse(ChangeInput, req.body);
   res.json(
-    await withSubscription(req, async (tx, s, ctx, meta) => {
-      if (s.status === 'CANCELLED' || s.status === 'EXPIRED') {
-        throw conflict('This subscription has ended. Start a new one instead.');
-      }
-      const planChanged = input.planId !== undefined && input.planId !== s.planId;
-      const plan = await loadPlan(tx, input.planId ?? s.planId, planChanged);
-      // The cycle the subscription renews with (a change may already be scheduled).
-      const upcoming = s.nextBillingCycle ?? s.billingCycle;
-      const target = input.billingCycle ?? upcoming;
-      const trial = inTrialWindow(s);
-      const scheduled = !trial && target !== s.billingCycle;
-      // The price field is the price per the chosen cycle. A new plan or cycle takes the catalogue
-      // price unless a price was agreed.
-      let billingCycle = s.billingCycle;
-      let price = s.priceCents;
-      let nextBillingCycle: Subscription['nextBillingCycle'] = null;
-      let nextPriceCents: number | null = null;
-      if (scheduled) {
-        nextBillingCycle = target;
-        nextPriceCents =
-          input.priceCents ??
-          (planChanged || target !== upcoming || s.nextPriceCents === null
-            ? planPrice(plan, target)
-            : s.nextPriceCents);
-        if (planChanged) price = planPrice(plan, s.billingCycle);
-      } else {
-        billingCycle = target;
-        price =
-          input.priceCents ??
-          (planChanged || target !== s.billingCycle ? planPrice(plan, target) : s.priceCents);
-      }
-      const seats = input.seats !== undefined ? input.seats : s.seats;
-      // A new plan brings its seat limit; the one agreed with the old plan no longer applies.
-      const planSeatLimit = planChanged ? plan.seatLimit : s.planSeatLimit;
-      const set = {
-        planId: plan.id,
-        billingCycle,
-        priceCents: price,
-        nextBillingCycle,
-        nextPriceCents,
-        seats,
-        planSeatLimit,
-      };
-      await tx.update(subscriptions).set(set).where(eq(subscriptions.id, s.id));
-      const note = input.note ?? null;
-      // The note goes with the first history entry of the change.
-      let noted = false;
-      const once = () => {
-        const n = noted ? null : note;
-        noted = true;
-        return n;
-      };
-      if (planChanged) {
-        await recordEvent(tx, {
-          subscription: s,
-          type: 'PLAN_CHANGED',
-          actor: ctx,
-          fromPlanId: s.planId,
-          toPlanId: plan.id,
-          note: once(),
-        });
-      }
-      if (billingCycle !== s.billingCycle) {
-        await recordEvent(tx, {
-          subscription: s,
-          type: 'CYCLE_CHANGED',
-          actor: ctx,
-          data: { from: s.billingCycle, to: billingCycle },
-          note: once(),
-        });
-      } else if (
-        nextBillingCycle !== s.nextBillingCycle ||
-        (nextBillingCycle && nextPriceCents !== s.nextPriceCents)
-      ) {
-        await recordEvent(tx, {
-          subscription: s,
-          type: 'CYCLE_CHANGED',
-          actor: ctx,
-          data: nextBillingCycle
-            ? {
-                from: s.billingCycle,
-                to: nextBillingCycle,
-                priceCents: nextPriceCents,
-                currency: s.currency,
-                effectiveAt: s.currentPeriodEnd,
-                scheduled: true,
-              }
-            : { from: s.nextBillingCycle, to: s.billingCycle, withdrawn: true },
-          note: once(),
-        });
-      }
-      if (seats !== s.seats) {
-        await recordEvent(tx, {
-          subscription: s,
-          type: 'SEATS_CHANGED',
-          actor: ctx,
-          data: { from: s.seats, to: seats, used: await seatsUsed(s.facilityId, tx) },
-          note: once(),
-        });
-      }
-      if (price !== s.priceCents) {
-        await recordEvent(tx, {
-          subscription: s,
-          type: 'PRICE_CHANGED',
-          actor: ctx,
-          data: { from: s.priceCents, to: price, currency: s.currency },
-          note: once(),
-        });
-      }
-      await auditChange(tx, ctx, s, { event: 'CHANGED', ...set }, meta);
-      if (planChanged) {
-        await notifyDirectors(tx, s.facilityId, 'Your facility’s subscription was changed');
-      }
-    }),
+    await withSubscription(req, (tx, s, ctx, meta) => changeSubscription(tx, s, input, ctx, meta)),
   );
 });
 
@@ -799,60 +671,14 @@ adminBillingRouter.post('/subscriptions/:id/suspend', async (req, res) => {
 const NoteInput = z.object({ note: z.string().trim().max(1000).optional().nullable() });
 
 /**
- * Reactivates a suspended subscription. A trial whose end date has not passed is a trial again.
- * With invoices still overdue it becomes "past due" with a fresh grace period (the administrator's
- * decision to give more time); otherwise active. A period that ended while suspended starts again
- * now, with its invoice (no back-billing) – unless a cancellation was scheduled for its end: then
- * the subscription ends as scheduled, without a new period or invoice, with the administrator's
- * note in the history, and the answer says so (`outcome: 'ENDED'`).
+ * Reactivates a suspended subscription (changes.ts: reactivateSubscription). When its cancellation
+ * date had passed, it ends as scheduled instead and the answer says so (`outcome: 'ENDED'`).
  */
 adminBillingRouter.post('/subscriptions/:id/reactivate', async (req, res) => {
   const { note } = parse(NoteInput, req.body ?? {});
   let outcome: 'REACTIVATED' | 'ENDED' = 'REACTIVATED';
   const detail = await withSubscription(req, async (tx, s, ctx, meta) => {
-    if (s.status !== 'SUSPENDED')
-      throw conflict('Only a suspended subscription can be reactivated');
-    const now = new Date();
-    if (cancellationDue(s, now)) {
-      await endAsScheduled(tx, s, { actor: ctx, meta, now, note: note ?? null });
-      outcome = 'ENDED';
-      return;
-    }
-    const overdue = (await overdueInvoices(tx, s.id, now)).length;
-    const trial = inTrialWindow(s) && s.trialEndsAt! > now;
-    const status = trial ? 'TRIAL' : overdue ? 'PAST_DUE' : 'ACTIVE';
-    const newPeriod = !trial && s.currentPeriodEnd <= now;
-    const [updated] = await tx
-      .update(subscriptions)
-      .set({
-        status,
-        suspendedAt: null,
-        suspensionCause: null,
-        pastDueSince: status === 'PAST_DUE' ? now : null,
-        ...(newPeriod ? periodFrom(s, now, { renewal: false }) : {}),
-      })
-      .where(eq(subscriptions.id, s.id))
-      .returning();
-    await recordEvent(tx, {
-      subscription: s,
-      type: 'REACTIVATED',
-      actor: ctx,
-      fromStatus: 'SUSPENDED',
-      toStatus: status,
-      data: { overdueInvoices: overdue },
-      note: note ?? null,
-    });
-    await auditChange(tx, ctx, s, { event: 'REACTIVATED', status }, meta);
-    await notifyLifted(tx, updated!, now);
-    if (newPeriod) {
-      await recordScheduledCycle(tx, s, updated!, now);
-      await issueInvoice(
-        tx,
-        updated!,
-        { start: updated!.currentPeriodStart, end: updated!.currentPeriodEnd },
-        { actor: ctx, meta },
-      );
-    }
+    outcome = await reactivateSubscription(tx, s, { note }, ctx, meta);
   });
   // The cancellation date had passed: the subscription ended instead of being reactivated.
   res.json({ ...detail, outcome });
@@ -863,59 +689,13 @@ const CancelInput = z.object({ atPeriodEnd: z.boolean(), reason: Reason });
 adminBillingRouter.post('/subscriptions/:id/cancel', async (req, res) => {
   const input = parse(CancelInput, req.body);
   res.json(
-    await withSubscription(req, async (tx, s, ctx, meta) => {
-      if (s.status === 'CANCELLED' || s.status === 'EXPIRED') {
-        throw conflict('This subscription has already ended');
-      }
-      if (input.atPeriodEnd) {
-        if (s.status === 'SUSPENDED') {
-          throw conflict('A suspended subscription can only be cancelled now');
-        }
-        if (s.cancelAtPeriodEnd) throw conflict('The cancellation is already scheduled');
-        await tx
-          .update(subscriptions)
-          .set({ cancelAtPeriodEnd: true })
-          .where(eq(subscriptions.id, s.id));
-        const endsAt =
-          s.status === 'TRIAL' ? (s.trialEndsAt ?? s.currentPeriodEnd) : s.currentPeriodEnd;
-        await recordEvent(tx, {
-          subscription: s,
-          type: 'CANCELLATION_SCHEDULED',
-          actor: ctx,
-          data: { endsAt },
-          note: input.reason,
-        });
-        await auditChange(
-          tx,
-          ctx,
-          s,
-          { event: 'CANCELLATION_SCHEDULED', reason: input.reason },
-          meta,
-        );
-        await notifyDirectors(tx, s.facilityId, 'Your facility’s subscription will end on {date}', {
-          date: endsAt,
-        });
-        return;
-      }
-      // Open invoices – also the one of the current period – stay open: they are still owed, and
-      // are paid or voided before the facility can subscribe again.
-      await endSubscription(tx, s, { at: new Date(), actor: ctx, meta, note: input.reason });
-    }),
+    await withSubscription(req, (tx, s, ctx, meta) => cancelSubscription(tx, s, input, ctx, meta)),
   );
 });
 
 adminBillingRouter.post('/subscriptions/:id/withdraw-cancellation', async (req, res) => {
   res.json(
-    await withSubscription(req, async (tx, s, ctx, meta) => {
-      if (!s.cancelAtPeriodEnd) throw conflict('No cancellation is scheduled');
-      await tx
-        .update(subscriptions)
-        .set({ cancelAtPeriodEnd: false })
-        .where(eq(subscriptions.id, s.id));
-      await recordEvent(tx, { subscription: s, type: 'CANCELLATION_WITHDRAWN', actor: ctx });
-      await auditChange(tx, ctx, s, { event: 'CANCELLATION_WITHDRAWN' }, meta);
-      await notifyDirectors(tx, s.facilityId, 'Your facility’s subscription will continue');
-    }),
+    await withSubscription(req, (tx, s, ctx, meta) => withdrawCancellation(tx, s, ctx, meta)),
   );
 });
 

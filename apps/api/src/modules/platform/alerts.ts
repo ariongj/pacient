@@ -79,6 +79,8 @@ const WORKER_LABELS: Record<Exclude<WorkerName, 'watchdog'>, string> = {
   'access-reviews': 'Access reviews',
   'charge-capture': 'Charge capture',
   surveillance: 'Disease surveillance',
+  'notice-reminders': 'Maintenance reminders',
+  offboarding: 'Facility data exports',
 };
 
 /**

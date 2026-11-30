@@ -288,6 +288,39 @@ export const AuditAction = {
   OPERATOR_REQUEST_STATUS_CHANGED: 'operator_request.status_changed',
   /** The password was confirmed again for a sensitive action (requireRecentAuth). */
   AUTH_REAUTHENTICATED: 'auth.reauthenticated',
+  // Running customers (round 3): change requests, notices, operator data, ending a customer.
+  /** A director asked to change the facility's subscription (metadata: kind and what was asked). */
+  SUBSCRIPTION_CHANGE_REQUESTED: 'subscription.change_requested',
+  /** The administrator approved it; the change itself is audited as billing.subscription.changed. */
+  SUBSCRIPTION_CHANGE_APPROVED: 'subscription.change_approved',
+  SUBSCRIPTION_CHANGE_DECLINED: 'subscription.change_declined',
+  /** The director withdrew it while it was pending. */
+  SUBSCRIPTION_CHANGE_WITHDRAWN: 'subscription.change_withdrawn',
+  PLATFORM_NOTICE_PUBLISHED: 'platform.notice_published',
+  PLATFORM_NOTICE_WITHDRAWN: 'platform.notice_withdrawn',
+  /**
+   * Retention removed the IP address and browser of old acceptances (ACCEPTANCE_NETWORK; metadata:
+   * counts only).
+   */
+  PRIVACY_ACCEPTANCE_NETWORK_MINIMISED: 'privacy.acceptance_network_minimised',
+  /** A director asked to end the service for the facility. */
+  FACILITY_OFFBOARDING_REQUESTED: 'facility.offboarding_requested',
+  /** The administrator set the agreed end date (and the subscription's cancellation). */
+  FACILITY_OFFBOARDING_SCHEDULED: 'facility.offboarding_scheduled',
+  /** A director started the facility's encrypted export. */
+  FACILITY_OFFBOARDING_EXPORT_STARTED: 'facility.offboarding_export_started',
+  /** The export job finished (metadata: size and hash only). */
+  FACILITY_OFFBOARDING_EXPORT_READY: 'facility.offboarding_export_ready',
+  /**
+   * A director downloaded the export, once, as an export of the facility; each patient's access
+   * log records it as EXPORT, as the FHIR export does.
+   */
+  FACILITY_OFFBOARDING_EXPORT_DOWNLOADED: 'facility.offboarding_export_downloaded',
+  /** A director confirmed "We have our data, close our accounts". */
+  FACILITY_OFFBOARDING_CONFIRMED: 'facility.offboarding_confirmed',
+  /** The administrator closed it: staff accounts disabled, the facility inactive. */
+  FACILITY_OFFBOARDING_CLOSED: 'facility.offboarding_closed',
+  FACILITY_OFFBOARDING_WITHDRAWN: 'facility.offboarding_withdrawn',
 } as const;
 
 export type AuditActionValue = (typeof AuditAction)[keyof typeof AuditAction];

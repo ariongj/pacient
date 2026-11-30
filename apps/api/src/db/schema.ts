@@ -4984,7 +4984,8 @@ export const invoices = pgTable(
 
 /**
  * The operator of the service and its rules (one row, id = 1): shown on invoices, the legal
- * pages and the footer; billing rules for the subscription worker; an optional notice to all users.
+ * pages and the footer; billing rules for the subscription worker. (The single notice to all users
+ * moved to platform_notices in migration 0030.)
  */
 export const platformSettings = pgTable(
   'platform_settings',
@@ -5010,7 +5011,11 @@ export const platformSettings = pgTable(
     trialDays: integer('trial_days').notNull().default(30),
     /** Days an invoice may stay unpaid after its due date before the subscription is suspended. */
     graceDays: integer('grace_days').notNull().default(30),
-    /** Notice shown to every signed-in user (e.g. planned maintenance) until notice_until. */
+    /**
+     * The single notice to every user of earlier versions, replaced by platform_notices (round 3):
+     * migration 0030 copied a current one there. The columns stay for one release and are no
+     * longer read.
+     */
     noticeText: varchar('notice_text', { length: 300 }),
     noticeTone: varchar('notice_tone', { length: 10 }).notNull().default('INFO'),
     noticeUntil: timestamp('notice_until', { withTimezone: true }),
@@ -5079,7 +5084,11 @@ export const legalDocuments = pgTable(
   ],
 );
 
-/** Who accepted which version, when (append-only). */
+/**
+ * Who accepted which version, when. Kept as recorded (database guard): the only change allowed is
+ * removing the network data (ip and user_agent set to NULL, the ACCEPTANCE_NETWORK retention
+ * category); never deleted.
+ */
 export const legalAcceptances = pgTable(
   'legal_acceptances',
   {
@@ -5278,8 +5287,9 @@ export const billingDeliveries = pgTable(
 
 /**
  * A facility's acceptance of a published service agreement or data processing agreement, signed
- * by one of its directors with name and title as typed (append-only). A missing acceptance never
- * blocks anything.
+ * by one of its directors with name and title as typed. Kept as recorded like legal_acceptances
+ * (only ip and user_agent may be set to NULL, by retention; never deleted). A missing acceptance
+ * never blocks anything.
  */
 export const organizationAcceptances = pgTable(
   'organization_acceptances',
@@ -5428,7 +5438,12 @@ export const operatorRequests = pgTable(
     index('operator_requests_status_idx').on(t.status, t.updatedAt),
     index('operator_requests_facility_idx').on(t.facilityId, t.createdAt),
     index('operator_requests_requester_idx').on(t.requesterId),
-    check('operator_requests_subject_ck', sql`length(trim(${t.subject})) > 0`),
+    // The subject is blank only once retention has removed a resolved request's text
+    // (OPERATOR_REQUESTS): a request is reopened only with a subject.
+    check(
+      'operator_requests_subject_ck',
+      sql`length(trim(${t.subject})) > 0 OR ${t.status} = 'RESOLVED'`,
+    ),
     check(
       'operator_requests_resolved_ck',
       sql`(${t.status} = 'RESOLVED') = (${t.resolvedAt} IS NOT NULL)`,
@@ -5436,7 +5451,10 @@ export const operatorRequests = pgTable(
   ],
 );
 
-/** The conversation of a request (append-only). */
+/**
+ * The conversation of a request: never edited (database guard). Messages are deleted only from a
+ * resolved request, by the retention job (OPERATOR_REQUESTS, years after it was resolved).
+ */
 export const operatorRequestMessages = pgTable(
   'operator_request_messages',
   {
@@ -5460,6 +5478,215 @@ export const operatorRequestMessages = pgTable(
     check(
       'operator_request_messages_body_ck',
       sql`length(trim(${t.body})) > 0 AND length(${t.body}) <= 4000`,
+    ),
+  ],
+);
+
+/* ------------------------------------------------------------------ operator: lifecycle ------ */
+
+export const subscriptionChangeKindEnum = pgEnum('subscription_change_kind', [
+  'PLAN',
+  'SEATS',
+  'CYCLE',
+  'CANCEL',
+  'REACTIVATE',
+]);
+export const subscriptionChangeStatusEnum = pgEnum('subscription_change_status', [
+  'PENDING',
+  'APPROVED',
+  'DECLINED',
+  'WITHDRAWN',
+]);
+
+/** What a director asks to change; only the fields of its kind are set. */
+export interface SubscriptionChangePayload {
+  planId?: string;
+  seats?: number | null;
+  cycle?: 'MONTHLY' | 'YEARLY';
+  /** CANCEL: at the end of the current period (true) rather than now. */
+  atPeriodEnd?: boolean;
+}
+
+/**
+ * A director's request to change the facility's subscription. The operator decides: approving
+ * applies exactly the requested change through the subscription logic (its history and audit in
+ * the same transaction). One pending request per subscription and kind. A decided request is kept
+ * as decided (database guard: PENDING changes once, to APPROVED, DECLINED or WITHDRAWN, with the
+ * decision columns, and nothing else ever changes; never deleted). Round 3, C1.
+ */
+export const subscriptionChangeRequests = pgTable(
+  'subscription_change_requests',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    facilityId: uuid('facility_id')
+      .notNull()
+      .references(() => facilities.id, { onDelete: 'restrict' }),
+    subscriptionId: uuid('subscription_id')
+      .notNull()
+      .references(() => subscriptions.id, { onDelete: 'restrict' }),
+    requestedById: uuid('requested_by_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'restrict' }),
+    kind: subscriptionChangeKindEnum('kind').notNull(),
+    payload: jsonb('payload').$type<SubscriptionChangePayload>().notNull().default({}),
+    /** The director's note to the operator. */
+    note: varchar('note', { length: 1000 }),
+    status: subscriptionChangeStatusEnum('status').notNull().default('PENDING'),
+    /** Who decided (an administrator) or withdrew it (a director). */
+    decidedById: uuid('decided_by_id').references(() => users.id, { onDelete: 'restrict' }),
+    decidedAt: timestamp('decided_at', { withTimezone: true }),
+    /** The operator's reason; required when declining. */
+    decisionNote: varchar('decision_note', { length: 1000 }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex('subscription_change_requests_pending_uq')
+      .on(t.subscriptionId, t.kind)
+      .where(sql`${t.status} = 'PENDING'`),
+    index('subscription_change_requests_status_idx').on(t.status, t.createdAt),
+    index('subscription_change_requests_facility_idx').on(t.facilityId, t.createdAt),
+    check('subscription_change_requests_payload_ck', sql`jsonb_typeof(${t.payload}) = 'object'`),
+    // Decided exactly when it is no longer pending, always by someone; a decision note only then.
+    check(
+      'subscription_change_requests_decision_ck',
+      sql`(${t.status} = 'PENDING') = (${t.decidedAt} IS NULL) AND (${t.decidedAt} IS NULL) = (${t.decidedById} IS NULL) AND (${t.decidedAt} IS NOT NULL OR ${t.decisionNote} IS NULL)`,
+    ),
+    check(
+      'subscription_change_requests_declined_ck',
+      sql`${t.status} <> 'DECLINED' OR length(trim(coalesce(${t.decisionNote}, ''))) > 0`,
+    ),
+  ],
+);
+
+export const platformNoticeKindEnum = pgEnum('platform_notice_kind', [
+  'INFO',
+  'MAINTENANCE',
+  'INCIDENT',
+]);
+
+/**
+ * Notices to every user, signed in or not (planned maintenance, an incident, information), from
+ * starts_at until ends_at (open-ended when null) unless withdrawn. Albanian is required; a missing
+ * language falls back to it. Kept as published (database guard): only the withdrawal (once, with
+ * who) and the reminder time of a maintenance window (once) are set later; never deleted.
+ * Round 3, C2.
+ */
+export const platformNotices = pgTable(
+  'platform_notices',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    kind: platformNoticeKindEnum('kind').notNull(),
+    tone: varchar('tone', { length: 10 }).$type<'INFO' | 'WARNING'>().notNull().default('INFO'),
+    textSq: varchar('text_sq', { length: 300 }).notNull(),
+    textSr: varchar('text_sr', { length: 300 }),
+    textEn: varchar('text_en', { length: 300 }),
+    startsAt: timestamp('starts_at', { withTimezone: true }).notNull(),
+    endsAt: timestamp('ends_at', { withTimezone: true }),
+    /** Also e-mail the directors and the Ministry (for maintenance, again an hour before). */
+    notifyByEmail: boolean('notify_by_email').notNull().default(false),
+    /** When the reminder of a maintenance window went out (once). */
+    reminderSentAt: timestamp('reminder_sent_at', { withTimezone: true }),
+    /** Null only for the notice copied from the operator settings by migration 0030. */
+    createdById: uuid('created_by_id').references(() => users.id, { onDelete: 'restrict' }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    withdrawnAt: timestamp('withdrawn_at', { withTimezone: true }),
+    withdrawnById: uuid('withdrawn_by_id').references(() => users.id, { onDelete: 'restrict' }),
+  },
+  (t) => [
+    index('platform_notices_window_idx').on(t.startsAt, t.endsAt),
+    check('platform_notices_tone_ck', sql`${t.tone} IN ('INFO', 'WARNING')`),
+    check(
+      'platform_notices_text_ck',
+      sql`length(trim(${t.textSq})) > 0 AND (${t.textSr} IS NULL OR length(trim(${t.textSr})) > 0) AND (${t.textEn} IS NULL OR length(trim(${t.textEn})) > 0)`,
+    ),
+    check('platform_notices_window_ck', sql`${t.endsAt} IS NULL OR ${t.endsAt} > ${t.startsAt}`),
+    check(
+      'platform_notices_withdrawn_ck',
+      sql`(${t.withdrawnAt} IS NULL) = (${t.withdrawnById} IS NULL)`,
+    ),
+  ],
+);
+
+export const facilityOffboardingStatusEnum = pgEnum('facility_offboarding_status', [
+  'REQUESTED',
+  'SCHEDULED',
+  'EXPORT_READY',
+  'CLOSED',
+  'WITHDRAWN',
+]);
+
+/**
+ * A facility leaving the service: requested by a director, scheduled by the operator with the
+ * agreed end date, closed by the operator only after that date and a director's confirmation.
+ * Closing ends the facility's staff accounts and its contract, never health data: patient records
+ * stay in the national record. The export is encrypted to the facility's own age key; the
+ * operator sees its status, size and hash, never its content or its file. One open (not CLOSED or
+ * WITHDRAWN) offboarding per facility. Round 3, C4.
+ */
+export const facilityOffboardings = pgTable(
+  'facility_offboardings',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    facilityId: uuid('facility_id')
+      .notNull()
+      .references(() => facilities.id, { onDelete: 'restrict' }),
+    /** The director who asked. */
+    requestedById: uuid('requested_by_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'restrict' }),
+    requestedAt: timestamp('requested_at', { withTimezone: true }).notNull().defaultNow(),
+    reason: varchar('reason', { length: 1000 }),
+    /** The end date the director asked for. */
+    wishedEndAt: date('wished_end_at'),
+    /** The end date agreed in the contract, set by the administrator when scheduling. */
+    agreedEndAt: date('agreed_end_at'),
+    status: facilityOffboardingStatusEnum('status').notNull().default('REQUESTED'),
+    /** The facility's age public key (`age1…`) the export is encrypted to. */
+    exportRecipient: varchar('export_recipient', { length: 100 }),
+    exportStatus: varchar('export_status', { length: 10 })
+      .$type<'NONE' | 'RUNNING' | 'READY' | 'FAILED'>()
+      .notNull()
+      .default('NONE'),
+    exportSizeBytes: bigint('export_size_bytes', { mode: 'number' }),
+    exportSha256: varchar('export_sha256', { length: 64 }),
+    /** File name under OFFBOARDING_EXPORT_DIR: server side only, never shown to ADMIN. */
+    exportPath: varchar('export_path', { length: 300 }),
+    exportFinishedAt: timestamp('export_finished_at', { withTimezone: true }),
+    /** SHA-256 of the director's single-use download token (the token itself is never stored). */
+    downloadTokenHash: varchar('download_token_hash', { length: 64 }),
+    downloadExpiresAt: timestamp('download_expires_at', { withTimezone: true }),
+    downloadedAt: timestamp('downloaded_at', { withTimezone: true }),
+    /** "We have our data, close our accounts", confirmed by a director in the app. */
+    directorConfirmedById: uuid('director_confirmed_by_id').references(() => users.id, {
+      onDelete: 'restrict',
+    }),
+    directorConfirmedAt: timestamp('director_confirmed_at', { withTimezone: true }),
+    closedById: uuid('closed_by_id').references(() => users.id, { onDelete: 'restrict' }),
+    closedAt: timestamp('closed_at', { withTimezone: true }),
+    /** The operator's notes. */
+    notes: varchar('notes', { length: 2000 }),
+  },
+  (t) => [
+    uniqueIndex('facility_offboardings_open_uq')
+      .on(t.facilityId)
+      .where(sql`${t.status} NOT IN ('CLOSED', 'WITHDRAWN')`),
+    index('facility_offboardings_status_idx').on(t.status, t.requestedAt),
+    check(
+      'facility_offboardings_recipient_ck',
+      sql`${t.exportRecipient} IS NULL OR ${t.exportRecipient} ~ '^age1[0-9a-z]+$'`,
+    ),
+    check(
+      'facility_offboardings_export_ck',
+      sql`${t.exportStatus} IN ('NONE', 'RUNNING', 'READY', 'FAILED') AND (${t.exportSha256} IS NULL OR ${t.exportSha256} ~ '^[0-9a-f]{64}$') AND (${t.exportSizeBytes} IS NULL OR ${t.exportSizeBytes} >= 0) AND (${t.downloadTokenHash} IS NULL OR ${t.downloadTokenHash} ~ '^[0-9a-f]{64}$')`,
+    ),
+    check(
+      'facility_offboardings_confirmed_ck',
+      sql`(${t.directorConfirmedAt} IS NULL) = (${t.directorConfirmedById} IS NULL)`,
+    ),
+    // Scheduling sets the agreed end date; closing needs it and a director's confirmation.
+    check(
+      'facility_offboardings_status_ck',
+      sql`(${t.status} <> 'SCHEDULED' OR ${t.agreedEndAt} IS NOT NULL) AND (${t.status} = 'CLOSED') = (${t.closedAt} IS NOT NULL) AND (${t.closedAt} IS NULL) = (${t.closedById} IS NULL) AND (${t.status} <> 'CLOSED' OR (${t.agreedEndAt} IS NOT NULL AND ${t.directorConfirmedAt} IS NOT NULL))`,
     ),
   ],
 );

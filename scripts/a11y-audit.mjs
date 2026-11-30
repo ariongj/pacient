@@ -111,6 +111,7 @@ const PAGES = {
     '/director/reports',
     '/director/staff',
     '/director/subscription',
+    '/director/end-service',
     '/operator-requests',
     '/director/units',
     '/director/duplicates',
@@ -178,6 +179,7 @@ const PAGES = {
     '/admin/health',
     '/admin/audit',
     '/admin/requests',
+    '/admin/notices',
     '/modules',
   ],
 };

@@ -28,6 +28,8 @@ import { AgreementsCard } from './subscription/AgreementsCard';
 import { BillingDetailsCard } from './subscription/BillingDetailsCard';
 import { CreditNotesCard } from './subscription/CreditNotesCard';
 import { DocumentsCard } from './subscription/DocumentsCard';
+import { EndServiceCard } from './subscription/EndServiceCard';
+import { RequestChangeCard } from './subscription/RequestChangeCard';
 
 /** The subscription's state in plain words, with what it means for the facility. */
 function StatusExplained({ data }: { data: MySubscription }) {
@@ -122,6 +124,7 @@ export function SubscriptionPage() {
                 </Card>
                 {/* The agreements are with the facility, whether or not it subscribes yet. */}
                 <AgreementsCard data={data} />
+                <EndServiceCard data={data} />
               </div>
             );
           }
@@ -176,6 +179,7 @@ export function SubscriptionPage() {
                   </p>
                 </div>
               </Card>
+              <RequestChangeCard data={data} />
               <BillingDetailsCard data={data} />
               <Card title={t('Invoices')}>
                 <InvoiceTable invoices={data.invoices} audience="director" />
@@ -186,6 +190,7 @@ export function SubscriptionPage() {
               <Card title={t('History')}>
                 <SubscriptionHistory events={data.events} audience="director" />
               </Card>
+              <EndServiceCard data={data} />
             </div>
           );
         }}

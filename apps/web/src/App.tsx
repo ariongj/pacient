@@ -67,6 +67,13 @@ const OperatorRequestPage = lazy(() =>
 const HelpPage = lazy(() =>
   import('./pages/public/HelpPage').then((m) => ({ default: m.HelpPage })),
 );
+// Running customers (round 3): notices and maintenance windows, a facility ending the service.
+const NoticesPage = lazy(() =>
+  import('./pages/admin/platform/NoticesPage').then((m) => ({ default: m.NoticesPage })),
+);
+const EndServicePage = lazy(() =>
+  import('./pages/director/EndServicePage').then((m) => ({ default: m.EndServicePage })),
+);
 const LegalPage = lazy(() =>
   import('./pages/public/LegalPage').then((m) => ({ default: m.LegalPage })),
 );
@@ -756,6 +763,7 @@ export function App() {
           <Route path="/admin/credit-notes/:id" element={guard(['ADMIN'], <CreditNoteView />)} />
           <Route path="/admin/requests" element={guard(['ADMIN'], <RequestsInbox />)} />
           <Route path="/admin/requests/:id" element={guard(['ADMIN'], <RequestView />)} />
+          <Route path="/admin/notices" element={guard(['ADMIN'], <NoticesPage />)} />
           <Route
             path="/operator-requests"
             element={guard(['DIRECTOR', 'IT_SUPPORT'], <OperatorRequests />)}
@@ -776,6 +784,7 @@ export function App() {
             path="/director/subscription/credit-notes/:id"
             element={guard(['DIRECTOR'], <CreditNoteView />)}
           />
+          <Route path="/director/end-service" element={guard(['DIRECTOR'], <EndServicePage />)} />
           <Route
             path="/lab"
             element={guard(['LAB_TECHNICIAN', 'DOCTOR', 'DIRECTOR'], <LabWorkPage />)}

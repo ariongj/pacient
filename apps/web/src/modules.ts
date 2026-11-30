@@ -535,6 +535,7 @@ export const NAVIGATION: Record<Role, RoleNav> = {
           'Operator details, notice to users, terms of use and privacy notice, health and audit.',
         items: [
           { to: '/admin/settings', label: 'Operator settings', icon: 'settings' },
+          { to: '/admin/notices', label: 'Notices', icon: 'megaphone' },
           { to: '/admin/legal', label: 'Terms and privacy', icon: 'scale' },
           { to: '/admin/health', label: 'System health', icon: 'activity' },
           { to: '/admin/audit', label: 'Administrative audit', icon: 'history' },

@@ -46,6 +46,9 @@ import { BILLINGCORRECTIONS_OPERATIONS, BILLINGCORRECTIONS_TAGS } from './billin
 import { AGREEMENTS_OPERATIONS, AGREEMENTS_TAGS } from './agreements.js';
 import { OPERATORREQUESTS_OPERATIONS, OPERATORREQUESTS_TAGS } from './operatorrequests.js';
 import { OPERATIONS_OPERATIONS, OPERATIONS_TAGS } from './operations.js';
+import { CHANGEREQUESTS_OPERATIONS, CHANGEREQUESTS_TAGS } from './changerequests.js';
+import { NOTICES_OPERATIONS, NOTICES_TAGS } from './notices.js';
+import { OFFBOARDING_OPERATIONS, OFFBOARDING_TAGS } from './offboarding.js';
 
 type Schema = Record<string, unknown>;
 type Method = 'get' | 'post' | 'put' | 'patch' | 'delete';
@@ -171,6 +174,9 @@ export const TAGS: { name: string; description: string }[] = [
   ...AGREEMENTS_TAGS,
   ...OPERATORREQUESTS_TAGS,
   ...OPERATIONS_TAGS,
+  ...CHANGEREQUESTS_TAGS,
+  ...NOTICES_TAGS,
+  ...OFFBOARDING_TAGS,
   { name: 'FHIR', description: 'HL7 FHIR R4 export for authorised staff and patients.' },
   {
     name: 'Partner API',
@@ -916,6 +922,9 @@ OPERATIONS.push(
   ...AGREEMENTS_OPERATIONS,
   ...OPERATORREQUESTS_OPERATIONS,
   ...OPERATIONS_OPERATIONS,
+  ...CHANGEREQUESTS_OPERATIONS,
+  ...NOTICES_OPERATIONS,
+  ...OFFBOARDING_OPERATIONS,
 );
 
 export function partnerOperations() {

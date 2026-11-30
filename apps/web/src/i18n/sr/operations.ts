@@ -46,6 +46,8 @@ export const operations: Record<string, string> = {
   'Questionnaire reminders': 'Podsetnici za upitnike',
   'Charge capture': 'Evidentiranje naplate',
   Watchdog: 'Nadzornik',
+  'Maintenance reminders': 'Podsetnici o održavanju',
+  'Facility data exports': 'Izvozi podataka ustanova',
 
   // Backups (System health).
   Backups: 'Rezervne kopije',

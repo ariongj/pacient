@@ -70,6 +70,9 @@ import { agreements } from './agreements';
 import { operatorrequests } from './operatorrequests';
 import { adminsecurity } from './adminsecurity';
 import { operations } from './operations';
+import { changerequests } from './changerequests';
+import { notices } from './notices';
+import { offboarding } from './offboarding';
 
 export const sr: Record<string, string> = {
   ...common,
@@ -144,4 +147,7 @@ export const sr: Record<string, string> = {
   ...operatorrequests,
   ...adminsecurity,
   ...operations,
+  ...changerequests,
+  ...notices,
+  ...offboarding,
 };

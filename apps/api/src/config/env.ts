@@ -182,6 +182,12 @@ const EnvSchema = z.object({
       )
       .optional(),
   ),
+  /**
+   * Where the export of a facility that leaves the service is written: one file per offboarding,
+   * encrypted to the facility's own age key, in a directory created with mode 0700. Each file is
+   * deleted 30 days after its download or when the offboarding is closed.
+   */
+  OFFBOARDING_EXPORT_DIR: z.string().min(1).default('/var/lib/pacient/exports'),
   /** Run the email delivery worker in this process (disable on read-only replicas). */
   EMAIL_WORKER: z.enum(['true', 'false']).default('true'),
   REQUIRE_STAFF_MFA: z.preprocess(

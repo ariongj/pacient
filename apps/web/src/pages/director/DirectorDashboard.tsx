@@ -21,6 +21,7 @@ import { ArrangeCoverDialog, CoverTable } from '../doctor/DoctorCover';
 import { FacilityStatsView } from './FacilityStatsView';
 import { OperationsPanel } from './OperationsPanel';
 import { FacilityHospitalCard } from '../hospital/HospitalCards';
+import { GettingStartedCard } from './home/GettingStartedCard';
 
 const useEscalations = () =>
   useQuery({
@@ -202,6 +203,8 @@ export function DirectorDashboard() {
       />
       <ActionAlerts />
       <div className="stack">
+        {/* A new customer's first steps; renders nothing once they are all done. */}
+        <GettingStartedCard />
         <CriticalResultsCard />
         <FacilityHospitalCard />
         <CoverCard />

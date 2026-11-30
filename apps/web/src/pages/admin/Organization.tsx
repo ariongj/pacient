@@ -35,6 +35,9 @@ import { SubscriptionHistory } from './billing/History';
 import { InvoiceTable } from './billing/InvoiceTable';
 import { OrganizationAgreementsCard } from './billing/OrganizationAgreementsCard';
 import { SeatsMeter, SubscriptionBadge } from './billing/parts';
+import { ChangeRequestsCard } from './organization/ChangeRequestsCard';
+import { OffboardingCard } from './organization/OffboardingCard';
+import { ReadinessCard } from './organization/ReadinessCard';
 import {
   CancelForm,
   ChangeForm,
@@ -401,6 +404,8 @@ export function Organization() {
                 )}
               />
             )}
+            {/* Round 3: the offboarding, change requests and readiness cards fetch their own data. */}
+            <OffboardingCard detail={d} />
             {d.subscription ? (
               <SubscriptionCard detail={d} onAction={open} />
             ) : (
@@ -414,6 +419,8 @@ export function Organization() {
                 <SeatsMeter used={d.seatsUsed} limit={null} />
               </Card>
             )}
+            <ChangeRequestsCard detail={d} />
+            <ReadinessCard detail={d} />
             <BillingProfileCard detail={d} />
             <Card title={t('Invoices')}>
               <InvoiceTable invoices={d.invoices} audience="admin" />

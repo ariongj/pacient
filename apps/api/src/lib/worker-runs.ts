@@ -36,6 +36,9 @@ export const WORKER_NAMES = [
   'access-reviews',
   'charge-capture',
   'surveillance',
+  // Round 3: reminders of maintenance windows (C2) and facility exports when a customer leaves (C4).
+  'notice-reminders',
+  'offboarding',
   'watchdog',
 ] as const;
 export type WorkerName = (typeof WORKER_NAMES)[number];

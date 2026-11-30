@@ -69,6 +69,14 @@ import {
   stopComplaintsWorker,
 } from './modules/complaints/complaints.service.js';
 import { startWatchdog, stopWatchdog } from './modules/platform/watchdog.js';
+import {
+  startNoticeRemindersWorker,
+  stopNoticeRemindersWorker,
+} from './modules/platform/notices.service.js';
+import {
+  startOffboardingWorker,
+  stopOffboardingWorker,
+} from './modules/offboarding/offboarding.service.js';
 
 const app = createApp();
 startEmailWorker();
@@ -96,6 +104,8 @@ startPromsWorker();
 startAccessReviewsWorker();
 startChargeCaptureWorker();
 startSurveillanceWorker();
+startNoticeRemindersWorker();
+startOffboardingWorker();
 // Watches the workers above, e-mail, SMS and backups, and alerts the operator (round 2, S2).
 startWatchdog();
 const server = app.listen(env.PORT, () => {
@@ -132,6 +142,8 @@ function shutdown(signal: string) {
   stopAccessReviewsWorker();
   stopChargeCaptureWorker();
   stopSurveillanceWorker();
+  stopNoticeRemindersWorker();
+  stopOffboardingWorker();
   stopWatchdog();
   server.close(() => {
     stopListening()

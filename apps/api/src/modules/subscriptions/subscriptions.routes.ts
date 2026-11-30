@@ -7,6 +7,7 @@ import { forbidden, notFound } from '../../lib/errors.js';
 import { parse, requireAuth } from '../../lib/http.js';
 import { authenticate, requireRole } from '../../middleware/auth.js';
 import { agreementsDirectorRouter } from './agreements.routes.js';
+import { changeRequestsDirectorRouter } from './change-requests.routes.js';
 import { billingCorrectionsDirectorRouter } from './corrections.routes.js';
 import { billingDocumentsDirectorRouter } from './documents.routes.js';
 import { billingProfileDirectorRouter } from './profile.routes.js';
@@ -135,3 +136,5 @@ subscriptionRouter.use(billingProfileDirectorRouter);
 subscriptionRouter.use(billingDocumentsDirectorRouter);
 subscriptionRouter.use(billingCorrectionsDirectorRouter);
 subscriptionRouter.use(agreementsDirectorRouter);
+// Running customers (round 3): the director's change requests and the facility's readiness.
+subscriptionRouter.use(changeRequestsDirectorRouter);

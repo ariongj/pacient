@@ -240,4 +240,21 @@ export const platform: Record<string, string> = {
   'Message on a request to the operator': 'Poruka u zahtevu operateru',
   'Request status changed': 'Status zahteva je promenjen',
   'Password confirmed for a sensitive action': 'Lozinka je potvrđena za osetljivu radnju',
+  // Audit labels of the actions added in round 3 (change requests, notices, ending a customer).
+  'Subscription change requested': 'Zatražena je promena pretplate',
+  'Subscription change approved': 'Promena pretplate je odobrena',
+  'Subscription change declined': 'Promena pretplate je odbijena',
+  'Subscription change request withdrawn': 'Zahtev za promenu pretplate je povučen',
+  'Notice published': 'Objavljeno je obaveštenje',
+  'Notice withdrawn': 'Obaveštenje je povučeno',
+  'IP addresses and browsers removed from old acceptances':
+    'IP adrese i pregledači su uklonjeni iz starih prihvatanja',
+  'End of service requested': 'Zatražen je prekid usluge',
+  'End of service scheduled': 'Prekid usluge je zakazan',
+  'Facility export started': 'Izvoz podataka ustanove je pokrenut',
+  'Facility export ready': 'Izvoz podataka ustanove je spreman',
+  'Facility export downloaded': 'Izvoz podataka ustanove je preuzet',
+  'Closing confirmed by the facility': 'Ustanova je potvrdila zatvaranje',
+  'Service ended for the facility': 'Usluga je okončana za ustanovu',
+  'End of service withdrawn': 'Zahtev za prekid usluge je povučen',
 };

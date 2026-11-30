@@ -46,6 +46,8 @@ export const operations: Record<string, string> = {
   'Questionnaire reminders': 'Kujtesat për pyetësorët',
   'Charge capture': 'Regjistrimi i tarifave',
   Watchdog: 'Mbikëqyrësi',
+  'Maintenance reminders': 'Kujtesat për mirëmbajtjen',
+  'Facility data exports': 'Eksportet e të dhënave të institucioneve',
 
   // Backups (System health).
   Backups: 'Kopjet rezervë',

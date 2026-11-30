@@ -98,6 +98,7 @@ import { legalRouter } from './modules/platform/legal.routes.js';
 import { platformRouter } from './modules/platform/platform.routes.js';
 import { opsRouter } from './modules/platform/operations.routes.js';
 import { operatorRequestsRouter } from './modules/requests/requests.routes.js';
+import { offboardingRouter } from './modules/offboarding/offboarding.routes.js';
 import { labWorkRouter } from './modules/lab/work.routes.js';
 import { promsRouter } from './modules/proms/proms.routes.js';
 
@@ -227,6 +228,8 @@ export function createApp(): Express {
   // Facilities' requests to the operator (directors, IT support) and heartbeats of outside jobs.
   api.use('/operator-requests', operatorRequestsRouter);
   api.use('/ops', opsRouter);
+  // A facility ending the service (round 3): its directors' side; the operator's is under /admin.
+  api.use('/offboarding', offboardingRouter);
   api.use('/lab-work', labWorkRouter);
   api.use('/proms', promsRouter);
   api.use('/remote-monitoring', remoteMonitoringRouter);

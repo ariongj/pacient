@@ -33,6 +33,8 @@ export const srOperations: Record<string, string> = {
   'Access reviews': 'Pregled pristupa',
   'Charge capture': 'Evidentiranje naplate',
   'Disease surveillance': 'Nadzor nad bolestima',
+  'Maintenance reminders': 'Podsetnici o održavanju',
+  'Facility data exports': 'Izvozi podataka ustanova',
   'E-mails could not be delivered': 'E-poruke nisu mogle biti isporučene',
   'E-mails are waiting to be sent': 'E-poruke čekaju na slanje',
   'Text messages could not be delivered': 'SMS poruke nisu mogle biti isporučene',

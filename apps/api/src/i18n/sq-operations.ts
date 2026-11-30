@@ -33,6 +33,8 @@ export const sqOperations: Record<string, string> = {
   'Access reviews': 'Rishikimi i qasjeve',
   'Charge capture': 'Regjistrimi i tarifave',
   'Disease surveillance': 'Mbikëqyrja e sëmundjeve',
+  'Maintenance reminders': 'Kujtesat për mirëmbajtjen',
+  'Facility data exports': 'Eksportet e të dhënave të institucioneve',
   'E-mails could not be delivered': 'E-mailet nuk u dërguan dot',
   'E-mails are waiting to be sent': 'E-mailet presin të dërgohen',
   'Text messages could not be delivered': 'Mesazhet SMS nuk u dërguan dot',

@@ -16,6 +16,9 @@ import { AgreementsCard } from './home/AgreementsCard';
 import { AlertsCard } from './home/AlertsCard';
 import { BankChangeCard } from './home/BankChangeCard';
 import { BillingReadinessCard } from './home/BillingReadinessCard';
+import { ChangeRequestsCard } from './home/ChangeRequestsCard';
+import { OffboardingCard } from './home/OffboardingCard';
+import { ReadinessCard } from './home/ReadinessCard';
 import { RequestsCard } from './home/RequestsCard';
 import {
   auditTarget,
@@ -51,6 +54,11 @@ const LINKS: { to: string; label: () => string; hint: () => string }[] = [
     hint: () => t('Company details, billing rules and the notice to all users.'),
   },
   {
+    to: '/admin/notices',
+    label: () => t('Notices'),
+    hint: () => t('Information, maintenance windows and incidents shown to every user.'),
+  },
+  {
     to: '/admin/legal',
     label: () => t('Terms and privacy'),
     hint: () => t('Publish versions; see who accepted them.'),
@@ -81,6 +89,9 @@ export function AdminHome() {
       <BillingReadinessCard />
       <BankChangeCard />
       <QueryView query={overview}>{(o) => <Overview o={o} />}</QueryView>
+      <ChangeRequestsCard />
+      <OffboardingCard />
+      <ReadinessCard />
       <RequestsCard />
       <AgreementsCard />
       <Card title={t('Administration')}>

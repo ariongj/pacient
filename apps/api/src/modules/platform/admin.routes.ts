@@ -98,7 +98,10 @@ const CATEGORY_FILTERS: Record<AuditCategory, SQL> = {
   // administration, so the new billing actions are listed. What a facility does – a director
   // accepting an agreement, a new request or a facility's message – is not an administrator's
   // action (BY_OPERATOR leaves it out anyway): acceptances are on the facility's page and on Terms
-  // and privacy, requests in the Requests inbox.
+  // and privacy, requests in the Requests inbox. Round 3: the administrators' decisions on change
+  // requests (a director asking or withdrawing is the facility's action), and ending a customer
+  // (facility.offboarding_*: scheduled and closed by an administrator, the export finished by the
+  // system; never the per-patient entries of the export, which name a patient).
   billing: or(
     like(auditLogs.action, 'facility.%'),
     like(auditLogs.action, 'billing.plan.%'),
@@ -113,11 +116,19 @@ const CATEGORY_FILTERS: Record<AuditCategory, SQL> = {
       AuditAction.BILLING_EXPORTED,
       AuditAction.OPERATOR_REQUEST_MESSAGE,
       AuditAction.OPERATOR_REQUEST_STATUS_CHANGED,
+      AuditAction.SUBSCRIPTION_CHANGE_APPROVED,
+      AuditAction.SUBSCRIPTION_CHANGE_DECLINED,
     ]),
   )!,
   // Acceptances by users (legal.accepted) are not administrative actions: see /legal/acceptances.
-  // platform.% includes the test e-mail and operator alerts raised and resolved.
-  platform: or(like(auditLogs.action, 'platform.%'), like(auditLogs.action, 'legal.document.%'))!,
+  // platform.% includes the test e-mail, operator alerts raised and resolved, and notices
+  // published and withdrawn. The retention job removing the network data of old acceptances is
+  // listed with them (counts only): it concerns the operator's own records.
+  platform: or(
+    like(auditLogs.action, 'platform.%'),
+    like(auditLogs.action, 'legal.document.%'),
+    eq(auditLogs.action, AuditAction.PRIVACY_ACCEPTANCE_NETWORK_MINIMISED),
+  )!,
 };
 
 const patientAccount = alias(users, 'patient_account');

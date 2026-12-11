@@ -60,12 +60,8 @@ Page numbers refer to the current deck (review round 3, 11 December 2026).
 
 # Albanian deck (shqip) – the same placeholders, translated
 
-Source: `deck/i18n/sq.mjs` (Albanian text) applied to `deck/en.html` by `build-lang.mjs`; rendered to
-`out/sq/deck.pdf` (46 pages, same page numbers as the English deck). Every placeholder is the same
-amber `<span class="ph">` as in English, so one decision fills both decks: change the English text in
-`deck/en.html` and its Albanian counterpart in `deck/i18n/sq.mjs` (the pair that contains it), then run
-`node render.mjs en` and `node render.mjs sq`. If only the English text changes, the Albanian build stops
-and names the page whose pair no longer matches.
+Same 46 pages and page numbers as the English deck. One decision fills both: each Albanian
+placeholder below is the translation of the English one on the same page.
 
 | #   | Faqja                                          | Vendmbajtësi (si shtypet)                                                                   | English                                                       | Çfarë duhet të vendosë pronari                                                                                                                                              |
 | --- | ---------------------------------------------- | ------------------------------------------------------------------------------------------- | ------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

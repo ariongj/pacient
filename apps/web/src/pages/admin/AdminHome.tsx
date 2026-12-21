@@ -1,5 +1,6 @@
 import { Link } from 'react-router-dom';
-import { formatMoney, useAdminOverview, type AdminOverview } from '../../api/platform';
+import { useAdminOverview, type AdminOverview } from '../../api/platform';
+import { formatMoney } from '../../api/subscriptions';
 import {
   Badge,
   Card,

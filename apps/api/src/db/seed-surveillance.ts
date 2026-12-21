@@ -264,7 +264,7 @@ export async function seedSurveillance({ facilityId }: { facilityId: string }) {
     .set({ scopes: sql`array_append(${partnerClients.scopes}, 'surveillance.read')` })
     .where(
       and(
-        eq(partnerClients.organisation, 'Instituti Kombëtar i Shëndetit Publik'),
+        eq(partnerClients.organisation, 'Instituti Kombëtar i Shëndetësisë Publike'),
         sql`NOT ('surveillance.read' = ANY(${partnerClients.scopes}))`,
       ),
     );

@@ -58,7 +58,7 @@ export const surveillance: Record<string, string> = {
   Onset: 'Fillimi',
   'Add disease': 'Shto sëmundje',
   'This list is illustrative and must be verified against the current official list of the National Institute of Public Health of Kosovo (IKShPK).':
-    'Kjo listë është ilustruese dhe duhet verifikuar me listën zyrtare aktuale të Institutit Kombëtar të Shëndetit Publik të Kosovës (IKShPK).',
+    'Kjo listë është ilustruese dhe duhet verifikuar me listën zyrtare aktuale të Institutit Kombëtar të Shëndetësisë Publike të Kosovës (IKShPK).',
   Reporting: 'Lajmërimi',
   'Edit disease': 'Ndrysho sëmundjen',
   'Name (English)': 'Emri (anglisht)',

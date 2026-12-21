@@ -1,11 +1,11 @@
 /**
  * Demo plans, subscriptions with their history, and invoices (development seed only).
  *
- *  - QKUK (UCC-PR): active on "Hospital" (unlimited seats, so nothing in the demo is blocked),
+ *  - QKUK (UCC-PR): active on "Spital" (unlimited seats, so nothing in the demo is blocked),
  *    monthly; earlier invoices paid, the current one open.
- *  - Prizren (RH-PZ): "Clinic", monthly, started with a trial; an invoice is overdue (past due).
- *  - Pejë (FMC-PE): trial of "Family practice" that ends in five days (reminder already sent).
- *  - Poliklinika Dardania (PRIV-DRD, a private clinic added here): "Clinic", yearly, paid.
+ *  - Prizren (RH-PZ): "Klinikë", monthly, started with a trial; an invoice is overdue (past due).
+ *  - Pejë (FMC-PE): trial of "Mjekësi familjare" that ends in five days (reminder already sent).
+ *  - Poliklinika Dardania (PRIV-DRD, a private clinic added here): "Klinikë", yearly, paid.
  *  - Gjilan (FMC-GJ): no subscription – a public facility.
  *  - Change requests from directors: Prizren asks for more staff accounts (waiting for the
  *    operator); QKUK asked for yearly billing and was declined with the operator's reason.
@@ -75,32 +75,40 @@ export async function seedSubscriptions(opts: { adminId: string }) {
       (await tx.insert(subscriptionPlans).values(values).returning())[0]!;
     const family = await plan({
       code: 'FAMILY',
-      name: 'Family practice',
-      description: 'For a family medicine practice or a small health centre.',
+      name: 'Mjekësi familjare',
+      description: 'Për një ambulancë të mjekësisë familjare ose një qendër të vogël shëndetësore.',
       monthlyPriceCents: 4_900,
       yearlyPriceCents: 49_000,
       seatLimit: 10,
-      features: ['Up to 10 staff accounts', 'Patient portal', 'E-mail support'],
+      features: ['Deri në 10 llogari të stafit', 'Portali i pacientit', 'Mbështetje me e-mail'],
       sortOrder: 1,
     });
     const clinic = await plan({
       code: 'CLINIC',
-      name: 'Clinic',
-      description: 'For a polyclinic or a specialised clinic.',
+      name: 'Klinikë',
+      description: 'Për një poliklinikë ose një klinikë të specializuar.',
       monthlyPriceCents: 14_900,
       yearlyPriceCents: 149_000,
       seatLimit: 40,
-      features: ['Up to 40 staff accounts', 'Laboratory and imaging', 'Priority support'],
+      features: [
+        'Deri në 40 llogari të stafit',
+        'Laboratori dhe imazheria',
+        'Mbështetje me përparësi',
+      ],
       sortOrder: 2,
     });
     const hospital = await plan({
       code: 'HOSPITAL',
-      name: 'Hospital',
-      description: 'For a hospital: every module, unlimited staff accounts.',
+      name: 'Spital',
+      description: 'Për një spital: të gjitha modulet, llogari të pakufizuara të stafit.',
       monthlyPriceCents: 99_000,
       yearlyPriceCents: 990_000,
       seatLimit: null,
-      features: ['Unlimited staff accounts', 'Wards, emergency and theatres', '24/7 support'],
+      features: [
+        'Llogari të pakufizuara të stafit',
+        'Repartet, emergjenca dhe sallat e operacionit',
+        'Mbështetje 24/7',
+      ],
       sortOrder: 3,
     });
 
@@ -386,7 +394,7 @@ export async function seedSubscriptions(opts: { adminId: string }) {
       }
     }
 
-    // Pejë: a 30-day trial of Family practice that ends in five days.
+    // Pejë: a 30-day trial of Mjekësi familjare that ends in five days.
     if (peja) {
       const trialEnds = new Date(now.getTime() + 5 * DAY);
       const start = new Date(trialEnds.getTime() - 30 * DAY);
@@ -413,7 +421,7 @@ export async function seedSubscriptions(opts: { adminId: string }) {
       });
     }
 
-    // Poliklinika Dardania: Clinic, paid for the year.
+    // Poliklinika Dardania: Klinikë, paid for the year.
     {
       const start = new Date(now.getTime() - 130 * DAY);
       const s = await subscribe(dardania, clinic, {
@@ -428,7 +436,7 @@ export async function seedSubscriptions(opts: { adminId: string }) {
         subscription: s,
         type: 'NOTE',
         actor: admin,
-        note: 'Contract signed for twelve months; paid in advance.',
+        note: 'Kontrata u nënshkrua për dymbëdhjetë muaj; u pagua paraprakisht.',
         at: new Date(start.getTime() + 3_600_000),
       });
       invoicesToIssue.push({
@@ -465,7 +473,7 @@ export async function seedSubscriptions(opts: { adminId: string }) {
           requestedById: director.id,
           kind: 'SEATS',
           payload: { seats: 50 },
-          note: 'The new paediatric ward opens next month; we need ten more staff accounts.',
+          note: 'Reparti i ri i pediatrisë hapet muajin e ardhshëm; na duhen edhe dhjetë llogari të stafit.',
           createdAt: new Date(now.getTime() - 2 * DAY),
         });
       }
@@ -480,12 +488,12 @@ export async function seedSubscriptions(opts: { adminId: string }) {
           requestedById: director.id,
           kind: 'CYCLE',
           payload: { cycle: 'YEARLY' },
-          note: 'We would prefer one invoice a year.',
+          note: 'Do të preferonim një faturë në vit.',
           status: 'DECLINED',
           decidedById: admin.userId,
           decidedAt: new Date(asked.getTime() + DAY),
           decisionNote:
-            'Yearly billing starts with the budget year: please ask again in December for January.',
+            'Faturimi vjetor fillon me vitin buxhetor: ju lutemi kërkojeni sërish në dhjetor për janarin.',
           createdAt: asked,
         });
       }

@@ -1,3 +1,4 @@
+import { formatNumber } from '../format';
 import { t } from '../i18n';
 import { api, apiRaw, apiUpload } from './client';
 
@@ -72,7 +73,7 @@ export const MAX_BYTES = 10 * 1024 * 1024;
 export function formatBytes(n: number): string {
   if (n < 1024) return `${n} B`;
   if (n < 1024 * 1024) return `${Math.round(n / 1024)} KB`;
-  return `${(n / (1024 * 1024)).toFixed(1)} MB`;
+  return `${formatNumber(Math.round((n / (1024 * 1024)) * 10) / 10)} MB`;
 }
 
 /** Client-side checks before uploading (the server checks again, including the file signature). */

@@ -28,7 +28,7 @@ import {
   TextAreaField,
   TextField,
 } from '../../../components/ui';
-import { formatDateTime } from '../../../format';
+import { formatDateTime, formatNumber } from '../../../format';
 import { useChartMutation } from './shared';
 import { useSection } from './useSection';
 import { t } from '../../../i18n';
@@ -357,7 +357,7 @@ function ComplianceNote({ patientId }: { patientId: string }) {
         {pct === null
           ? t('No doses given yet')
           : t('Scanning {pct}%', {
-              pct: pct.toLocaleString(undefined, { maximumFractionDigits: 1 }),
+              pct: formatNumber(Math.round(pct * 10) / 10),
             })}
       </Badge>
       <span className="muted">

@@ -28,7 +28,7 @@ export async function seedPartners(_: { facilityId: string }) {
     },
     {
       name: 'Drejtoria e shëndetit publik (demo)',
-      organisation: 'Instituti Kombëtar i Shëndetit Publik',
+      organisation: 'Instituti Kombëtar i Shëndetësisë Publike',
       scopes: ['stats.read', 'directory.read'],
       key: newPartnerKey(),
     },

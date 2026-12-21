@@ -58,7 +58,7 @@ export const vaccination: Record<string, string> = {
   'National vaccination calendar': 'Kalendari kombëtar i vaksinimit',
   'Add dose': 'Shto dozë',
   'The calendar shipped with Pacient is illustrative. Verify every dose against the official calendar of the National Institute of Public Health of Kosovo (IKShPK) before use.':
-    'Kalendari që vjen me Pacient është ilustrues. Para përdorimit verifikoni çdo dozë me kalendarin zyrtar të Institutit Kombëtar të Shëndetit Publik të Kosovës (IKShPK).',
+    'Kalendari që vjen me Pacient është ilustrues. Para përdorimit verifikoni çdo dozë me kalendarin zyrtar të Institutit Kombëtar të Shëndetësisë Publike të Kosovës (IKShPK).',
   'Recommended age': 'Mosha e rekomanduar',
   'Overdue after': 'E vonuar pas',
   'In use': 'Në përdorim',

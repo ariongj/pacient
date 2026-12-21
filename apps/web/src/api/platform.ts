@@ -1,7 +1,7 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, ApiError, SIGN_IN_TIMEOUT_MS } from './client';
 import type { Role } from './types';
-import { getLocale, intlLocale } from '../i18n';
+import { getLocale } from '../i18n';
 
 /* ------------------------------------------------------------------ types ------------------- */
 
@@ -210,10 +210,6 @@ export interface Paged<T> {
 }
 
 /* ------------------------------------------------------------------ helpers ----------------- */
-
-/** Money in cents, e.g. "1.490,00 €" in the reader's language. */
-export const formatMoney = (cents: number, currency = 'EUR') =>
-  new Intl.NumberFormat(intlLocale(), { style: 'currency', currency }).format(cents / 100);
 
 /** The address of each text under /legal (and of its API: /api/v1/legal/<slug>). */
 const KIND_SLUG: Record<LegalKind, string> = {

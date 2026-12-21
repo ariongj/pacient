@@ -7,7 +7,9 @@
  *     are merged into one object, so the later file would silently win). When the same English
  *     word needs two translations, give one call site a context: t('Open|action');
  *  4. every module title, summary and page label of the navigation registry (modules.ts), which
- *     is translated where it is shown, has both translations.
+ *     is translated where it is shown, has both translations;
+ *  5. every record type, record section and access basis the API writes to the audit log (shown
+ *     through humanize() in the audit log and in the patient's access log) has both translations.
  */
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
@@ -100,9 +102,44 @@ async function navigationKeys(): Promise<Map<string, string>> {
   return keys;
 }
 
+/** The label humanize() (format.ts) looks up for a code: DEATH_RECORD → "Death record". */
+function codeLabel(code: string): string {
+  const s = code.replace(/[_.-]+/g, ' ').toLowerCase();
+  return s.charAt(0).toUpperCase() + s.slice(1);
+}
+
+/** Codes the API writes to the audit log; the web app shows them as labels. */
+function auditKeys(): Map<string, string> {
+  const api = fileURLToPath(new URL('../apps/api/src/', import.meta.url));
+  const keys = new Map<string, string>();
+  const walk = (d: string) => {
+    for (const f of readdirSync(d)) {
+      const p = join(d, f);
+      if (statSync(p).isDirectory()) {
+        walk(p);
+        continue;
+      }
+      if (!f.endsWith('.ts')) continue;
+      const src = readFileSync(p, 'utf8');
+      const add = (code: string) => keys.set(codeLabel(code), p.slice(api.length));
+      // Lower-case only: FHIR resource types ('MedicationRequest') are not shown as labels.
+      for (const m of src.matchAll(/\bresourceType:\s*'([a-z_]+)'/g)) add(m[1]!);
+      for (const m of src.matchAll(/\b(?:section:|SECTION =)\s*'([a-z_-]+)'/g)) add(m[1]!);
+      for (const m of src.matchAll(/\bbasis:\s*'([A-Z_]+)'/g)) add(m[1]!);
+      for (const call of src.matchAll(
+        /\b(?:resolveAndAuditRead|auditRecordView|auditView)\(([^;]*?)\);/g,
+      )) {
+        for (const m of call[1]!.matchAll(/'([A-Za-z_-]+)'/g)) add(m[1]!);
+      }
+    }
+  };
+  walk(api);
+  return keys;
+}
+
 const sq = await load('sq');
 const sr = await load('sr');
-for (const [key, file] of [...sourceKeys(), ...(await navigationKeys())]) {
+for (const [key, file] of [...sourceKeys(), ...(await navigationKeys()), ...auditKeys()]) {
   if (UNTRANSLATED.has(key)) continue;
   if (!(key in sq)) problems.push(`sq: missing "${key}" (${file})`);
   if (!(key in sr)) problems.push(`sr: missing "${key}" (${file})`);

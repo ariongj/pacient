@@ -14,6 +14,7 @@ import { safety } from './safety';
 import { security } from './security';
 import { vaccination } from './vaccination';
 import { scheduling } from './scheduling';
+import { codes } from './codes';
 import { common } from './common';
 import { management } from './management';
 import { portal } from './portal';
@@ -152,4 +153,5 @@ export const sr: Record<string, string> = {
   ...notices,
   ...offboarding,
   ...takeover,
+  ...codes,
 };

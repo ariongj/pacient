@@ -241,7 +241,8 @@ describe('dispatch and progress', () => {
     const alerts = await db
       .select()
       .from(notifications)
-      .where(and(eq(notifications.userId, edNurseId), eq(notifications.type, 'ems_prealert')));
+      .where(and(eq(notifications.userId, edNurseId), eq(notifications.type, 'ems_prealert')))
+      .orderBy(notifications.createdAt);
     expect(alerts.length).toBeGreaterThan(0);
     expect(alerts.at(-1)!.title).toContain('P1');
     expect(alerts.at(-1)!.title).not.toContain('Test');

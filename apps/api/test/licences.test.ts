@@ -362,7 +362,8 @@ describe('a change of role by the platform administrator', () => {
     const audits = await db
       .select()
       .from(auditLogs)
-      .where(and(eq(auditLogs.action, 'licence.changed'), eq(auditLogs.resourceId, licenceId)));
+      .where(and(eq(auditLogs.action, 'licence.changed'), eq(auditLogs.resourceId, licenceId)))
+      .orderBy(auditLogs.occurredAt);
     expect(audits.at(-1)!.metadata).toMatchObject({
       change: 'unlinked',
       userId: nurse.id,

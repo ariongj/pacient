@@ -701,6 +701,49 @@ main:focus {
     animation-duration: 2.5s;
   }
 }
+/* A page loading its data for the first time (components/Settling.tsx): the header stays, the cards
+   appear together. Transparent rather than hidden, so focus and screen readers are not affected. */
+.settling {
+  position: relative;
+  min-height: 100vh;
+}
+.settling .page-header ~ * {
+  opacity: 0;
+  pointer-events: none;
+}
+/* Only a slow connection gets to see this line. */
+.settling::before {
+  content: '';
+  position: absolute;
+  inset: -0.6rem 0 auto;
+  height: 3px;
+  border-radius: 3px;
+  background: linear-gradient(90deg, transparent, var(--primary), transparent) 0 0 / 40% 100%
+    no-repeat;
+  opacity: 0;
+  animation:
+    settling-in 0.2s 0.25s forwards,
+    settling-run 1.1s 0.25s linear infinite;
+}
+@keyframes settling-in {
+  to {
+    opacity: 1;
+  }
+}
+@keyframes settling-run {
+  from {
+    background-position: -70% 0;
+  }
+  to {
+    background-position: 170% 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .settling::before {
+    background: var(--border);
+    animation: settling-in 0.2s 0.25s forwards;
+  }
+}
 
 /* ------------------------------------------------------------------ buttons & forms */
 .btn {

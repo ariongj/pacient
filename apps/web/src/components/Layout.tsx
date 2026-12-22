@@ -25,6 +25,7 @@ import { ContactOperator } from './ContactOperator';
 import { LegalGate } from './LegalGate';
 import { PlatformNotice } from './PlatformNotice';
 import { SubscriptionNotice } from './SubscriptionNotice';
+import { Settling } from './Settling';
 import { Loading } from './ui';
 
 const ROLE_LABEL: Record<Role, string> = {
@@ -249,7 +250,9 @@ export function Layout() {
           ) : (
             <LegalGate>
               <Suspense fallback={<Loading label={t('Loading…')} />}>
-                <Outlet key={acting?.patientId ?? 'self'} />
+                <Settling>
+                  <Outlet key={acting?.patientId ?? 'self'} />
+                </Settling>
               </Suspense>
             </LegalGate>
           )}

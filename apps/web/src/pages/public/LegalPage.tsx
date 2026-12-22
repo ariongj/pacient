@@ -47,7 +47,12 @@ export function LegalPage() {
   const operator = doc.data?.operator;
   return (
     <div className="auth-page">
-      <main className="auth-card" id="main" style={{ width: 'min(46rem, 100%)' }}>
+      <main
+        className="auth-card"
+        id="main"
+        // As tall as the screen while loading: the title then stays where it is when the text comes.
+        style={{ width: 'min(46rem, 100%)', minHeight: doc.isPending ? '100vh' : undefined }}
+      >
         <div className="brand brand-lg">
           <span className="brand-mark" aria-hidden="true">
             +

@@ -95,7 +95,7 @@ export function AdminHome() {
       <ReadinessCard />
       <RequestsCard />
       <AgreementsCard />
-      <Card title={t('Administration')}>
+      <Card title={t('Platform administration')}>
         <ul className="stack" style={{ listStyle: 'none', padding: 0, margin: 0 }}>
           {LINKS.map((l) => (
             <li key={l.to}>

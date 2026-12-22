@@ -138,6 +138,8 @@ const refreshOnce = () =>
     signal: AbortSignal.timeout(REFRESH_TIMEOUT_MS),
   }).then(async (res) => {
     if (!res.ok) {
+      // Read the refusal, or the browser keeps the request open until the timeout above.
+      void res.text().catch(() => undefined);
       accessToken = null;
       return false;
     }

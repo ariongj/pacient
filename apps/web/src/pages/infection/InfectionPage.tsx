@@ -452,8 +452,9 @@ function FacilityRates({ data }: { data: FacilitySurveillance }) {
           title={t('Infections per 1,000 patient-days by month')}
           data={data.trend.map((m) => ({
             label: formatMonth(m.month),
-            value: m.rate ?? 0,
+            value: m.rate,
           }))}
+          missing={t('No data')}
         />
       </Card>
       <Card title={t('By ward')}>
@@ -514,7 +515,7 @@ function NationalRates({ data }: { data: NationalSurveillance }) {
           title={t('Infections per 1,000 patient-days by month')}
           data={data.trend.map((m) => ({
             label: formatMonth(m.month),
-            value: m.rate ?? 0,
+            value: m.rate,
           }))}
         />
       </Card>

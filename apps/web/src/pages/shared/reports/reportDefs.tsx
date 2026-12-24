@@ -421,7 +421,11 @@ export const REPORT_DEFS: ReportDef[] = [
         node: (
           <BarChart
             title={t('Average hours from prescription to verification, by facility')}
-            data={rows.map((r) => ({ label: String(r.code), value: n(r.avgHoursToVerify) }))}
+            data={rows.map((r) => ({
+              label: String(r.code),
+              value: typeof r.avgHoursToVerify === 'number' ? r.avgHoursToVerify : null,
+            }))}
+            missing={t('No data')}
           />
         ),
       },
@@ -745,7 +749,8 @@ export const REPORT_DEFS: ReportDef[] = [
             title={t('Admissions by unit type')}
             data={topN(rows, 'unitType', 'admissions').map(([type, value]) => ({
               label: t(UNIT_TYPE_LABELS[type] ?? type),
-              value,
+              // Hidden in every row: not a zero.
+              value: rows.some((r) => r.unitType === type && r.admissions !== null) ? value : null,
             }))}
           />
         ),
@@ -783,8 +788,9 @@ export const REPORT_DEFS: ReportDef[] = [
             title={t('Median wait by triage level')}
             data={[1, 2, 3, 4, 5].map((level) => ({
               label: t('Level {level}', { level }),
-              value: n(avg(rows, `medianWaitL${level}`)),
+              value: avg(rows, `medianWaitL${level}`),
             }))}
+            missing={t('No data')}
           />
         ),
       },

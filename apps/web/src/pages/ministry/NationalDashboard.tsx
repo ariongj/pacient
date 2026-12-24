@@ -10,6 +10,7 @@ import {
   Badge,
   Card,
   EmptyState,
+  FirstOf,
   Grid,
   PageHeader,
   QueryView,
@@ -78,6 +79,7 @@ export function NationalDashboard() {
                   <BarChart
                     title={t('National encounters per month, last 12 months')}
                     data={monthlyBars(s.encountersByMonth)}
+                    height={280}
                   />
                 </Card>
                 <Card title={t('Top diagnoses (patients, 12 months)')}>
@@ -85,16 +87,20 @@ export function NationalDashboard() {
                     <EmptyState title={t('No diagnoses recorded')} />
                   ) : (
                     <>
-                      <RankedBars
-                        label={t('Top diagnoses nationally')}
-                        rows={s.topDiagnoses.map((d) => ({
-                          key: d.icd10Code,
-                          label: d.description,
-                          sublabel: d.icd10Code,
-                          value: d.count,
-                          suppressed: d.suppressed,
-                        }))}
-                      />
+                      <FirstOf items={s.topDiagnoses} first={6}>
+                        {(shown) => (
+                          <RankedBars
+                            label={t('Top diagnoses nationally')}
+                            rows={shown.map((d) => ({
+                              key: d.icd10Code,
+                              label: d.description,
+                              sublabel: d.icd10Code,
+                              value: d.count,
+                              suppressed: d.suppressed,
+                            }))}
+                          />
+                        )}
+                      </FirstOf>
                       <p className="muted">
                         {t('Counts below {n} are hidden to protect patient privacy.', {
                           n: s.smallCellThreshold,

@@ -633,7 +633,7 @@ function Dashboard({ meta, onOpen }: { meta: ComplaintsMeta; onOpen: (id: string
             <Card title={t('Complaints received per month')}>
               <LineChart
                 title={t('Complaints received per month')}
-                data={d.byMonth.map((m) => ({ label: formatMonth(m.key), value: m.count ?? 0 }))}
+                data={d.byMonth.map((m) => ({ label: formatMonth(m.key), value: m.count }))}
               />
             </Card>
             {meta.isMinistry && (

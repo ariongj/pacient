@@ -48,9 +48,6 @@ function MonthsPicker({ value, onChange }: { value: number; onChange: (m: number
   );
 }
 
-const cellText = (c: Cell, threshold: number) =>
-  c.suppressed ? t('fewer than {n}', { n: threshold }) : formatNumber(c.count ?? 0);
-
 function CountTable({
   caption,
   rows,
@@ -270,24 +267,14 @@ export function NationalView() {
               />
             </Grid>
             <Card title={t('Reports per month')}>
-              <Table caption={t('Reports per month')}>
-                <thead>
-                  <tr>
-                    <th>{t('Month')}</th>
-                    <th style={{ textAlign: 'right' }}>{t('Incidents')}</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {d.byMonth.map((m) => (
-                    <tr key={m.key}>
-                      <td>{formatMonth(m.key)}</td>
-                      <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
-                        {cellText(m, d.smallCellThreshold)}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </Table>
+              <BarChart
+                title={t('Reports per month')}
+                data={d.byMonth.map((m) => ({
+                  label: formatMonth(m.key),
+                  value: m.suppressed ? null : (m.count ?? 0),
+                }))}
+                missing={t('fewer than {n}', { n: d.smallCellThreshold })}
+              />
             </Card>
             <Grid min={280}>
               <Card title={t('By kind of incident')}>

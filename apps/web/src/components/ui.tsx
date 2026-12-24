@@ -3,7 +3,9 @@ import {
   useEffect,
   useId,
   useRef,
+  useState,
   type ButtonHTMLAttributes,
+  type CSSProperties,
   type InputHTMLAttributes,
   type ReactNode,
   type SelectHTMLAttributes,
@@ -11,6 +13,7 @@ import {
 } from 'react';
 import { ApiError } from '../api/client';
 import { humanize } from '../format';
+import { Icon } from './icons';
 
 /* ------------------------------------------------------------------ layout ------------------- */
 
@@ -63,10 +66,7 @@ export function Card({
 
 export function Grid({ children, min = 220 }: { children: ReactNode; min?: number }) {
   return (
-    <div
-      className="grid"
-      style={{ gridTemplateColumns: `repeat(auto-fit, minmax(min(${min}px, 100%), 1fr))` }}
-    >
+    <div className="grid grid-auto" style={{ '--min': `${min}px` } as CSSProperties}>
       {children}
     </div>
   );
@@ -230,6 +230,9 @@ export function Loading({ label }: { label?: string }) {
 export function EmptyState({ title, children }: { title: string; children?: ReactNode }) {
   return (
     <div className="empty">
+      <span className="empty-icon">
+        <Icon name="inbox" size={20} />
+      </span>
       <strong>{title}</strong>
       {children && <p className="muted">{children}</p>}
     </div>
@@ -336,6 +339,35 @@ export function TextField({
   return (
     <FieldShell label={label} hint={hint} error={error} required={required}>
       {(a11y) => <input {...a11y} required={required} {...rest} />}
+    </FieldShell>
+  );
+}
+
+/** A password field whose text can be shown, e.g. to check a long passphrase on a phone. */
+export function PasswordField({
+  label,
+  hint,
+  error,
+  required,
+  ...rest
+}: Common & Omit<InputHTMLAttributes<HTMLInputElement>, 'type'>) {
+  const [visible, setVisible] = useState(false);
+  return (
+    <FieldShell label={label} hint={hint} error={error} required={required}>
+      {(a11y) => (
+        <span className="password">
+          <input {...a11y} required={required} {...rest} type={visible ? 'text' : 'password'} />
+          <button
+            type="button"
+            aria-pressed={visible}
+            aria-label={t('Show the password')}
+            title={visible ? t('Hide the password') : t('Show the password')}
+            onClick={() => setVisible((v) => !v)}
+          >
+            <Icon name={visible ? 'eyeOff' : 'eye'} size={18} />
+          </button>
+        </span>
+      )}
     </FieldShell>
   );
 }
@@ -501,16 +533,7 @@ export function TabPanel({ id, children }: { id: string; children: ReactNode }) 
   );
 }
 
-export function Table({ caption, children }: { caption: string; children: ReactNode }) {
-  return (
-    <div className="table-wrap" tabIndex={0} role="region" aria-label={caption}>
-      <table>
-        <caption className="sr-only">{caption}</caption>
-        {children}
-      </table>
-    </div>
-  );
-}
+export { FirstOf, Table } from './Table';
 
 export function Pagination({
   page,

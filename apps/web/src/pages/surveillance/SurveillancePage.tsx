@@ -349,7 +349,10 @@ function DashboardView({ d }: { d: Dashboard }) {
               <Card key={x.code} title={diseaseName(x.name)}>
                 <LineChart
                   title={t('Cases per week: {disease}', { disease: diseaseName(x.name) })}
-                  data={d.weeks.map((w, i) => ({ label: weekLabel(w), value: x.counts[i] ?? 0 }))}
+                  data={d.weeks.map((w, i) => ({
+                    label: weekLabel(w),
+                    value: x.counts[i] ?? null,
+                  }))}
                   height={120}
                 />
               </Card>

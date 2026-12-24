@@ -56,8 +56,8 @@ export const deaths: Record<string, string> = {
     'Lekarske potvrde o uzroku smrti (međunarodni obrazac SZO).',
   Men: 'Muškarci',
   Women: 'Žene',
-  'Months whose count is hidden are shown as 0. A count is hidden when it is below {n}, or when a small count could be worked out from it.':
-    'Meseci sa skrivenim brojem prikazuju se kao 0. Broj se skriva kada je manji od {n} ili kada bi se iz njega mogao izračunati mali broj.',
+  'A count is hidden when it is below {n}, or when a small count could be worked out from it.':
+    'Broj se skriva kada je manji od {n} ili kada bi se iz njega mogao izračunati mali broj.',
   'National mortality from signed death certificates (no names).':
     'Nacionalna smrtnost iz potpisanih potvrda o smrti (bez imena).',
   'No death certificate': 'Nema potvrde o smrti',

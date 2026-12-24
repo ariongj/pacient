@@ -105,7 +105,7 @@ function Statistics({ stats }: { stats: RegistryStats }) {
       <Card title={t('New cancers by year of diagnosis')}>
         <BarChart
           title={t('New cancers by year of diagnosis')}
-          data={stats.byYear.map((y) => ({ label: String(y.year), value: y.count ?? 0 }))}
+          data={stats.byYear.map((y) => ({ label: String(y.year), value: y.count }))}
         />
       </Card>
       <Card title={t('Incidence by site')}>

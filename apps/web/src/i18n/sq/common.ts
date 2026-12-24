@@ -1004,4 +1004,14 @@ export const common: Record<string, string> = {
   'Questionnaires assigned': 'Pyetësorë të caktuar',
   'Questionnaire answers': 'Përgjigjet e pyetësorëve',
   'Laboratory technician': 'Teknik laboratori',
+  'Your visits, results, medicines and appointments, on your phone or computer.':
+    'Vizitat, rezultatet, barnat dhe terminet tuaja, në telefon ose kompjuter.',
+  'Health staff': 'Stafi shëndetësor',
+  'The patients in your care and the day’s work in one place.':
+    'Pacientët në kujdesin tuaj dhe puna e ditës në një vend.',
+  'Your privacy': 'Privatësia juaj',
+  'About Pacient': 'Rreth Pacient',
+  'Show the password': 'Shfaq fjalëkalimin',
+  'Hide the password': 'Fshih fjalëkalimin',
+  'No data': 'Pa të dhëna',
 };

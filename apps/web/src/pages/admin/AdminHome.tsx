@@ -5,6 +5,7 @@ import {
   Badge,
   Card,
   EmptyState,
+  FirstOf,
   Grid,
   PageHeader,
   QueryView,
@@ -237,18 +238,22 @@ function Overview({ o }: { o: AdminOverview }) {
           {o.recentEvents.length === 0 ? (
             <EmptyState title={t('No subscription events yet')} />
           ) : (
-            <ul className="stack" style={{ listStyle: 'none', padding: 0, margin: 0 }}>
-              {o.recentEvents.map((e) => (
-                <li key={e.id}>
-                  <strong>{subscriptionEventLabel(e.type)}</strong> ·{' '}
-                  <Link to={`/admin/organizations/${e.facilityId}`}>{e.facilityName}</Link>
-                  <div className="muted">
-                    {formatDateTime(e.createdAt)} · {e.actorName ?? t('Automatic')}
-                    {e.toStatus && ` · ${subscriptionStatusLabel(e.toStatus)}`}
-                  </div>
-                </li>
-              ))}
-            </ul>
+            <FirstOf items={o.recentEvents} first={6}>
+              {(shown) => (
+                <ul className="stack" style={{ listStyle: 'none', padding: 0, margin: 0 }}>
+                  {shown.map((e) => (
+                    <li key={e.id}>
+                      <strong>{subscriptionEventLabel(e.type)}</strong> ·{' '}
+                      <Link to={`/admin/organizations/${e.facilityId}`}>{e.facilityName}</Link>
+                      <div className="muted">
+                        {formatDateTime(e.createdAt)} · {e.actorName ?? t('Automatic')}
+                        {e.toStatus && ` · ${subscriptionStatusLabel(e.toStatus)}`}
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </FirstOf>
           )}
         </Card>
         <Card
@@ -258,17 +263,21 @@ function Overview({ o }: { o: AdminOverview }) {
           {o.recentActions.length === 0 ? (
             <EmptyState title={t('No administrative actions yet')} />
           ) : (
-            <ul className="stack" style={{ listStyle: 'none', padding: 0, margin: 0 }}>
-              {o.recentActions.map((a) => (
-                <li key={a.id}>
-                  <strong>{actionLabel(a.action)}</strong>
-                  {auditTarget(a) && <> · {auditTarget(a)}</>}
-                  <div className="muted">
-                    {formatDateTime(a.occurredAt)} · {a.actorName ?? t('Automatic')}
-                  </div>
-                </li>
-              ))}
-            </ul>
+            <FirstOf items={o.recentActions} first={6}>
+              {(shown) => (
+                <ul className="stack" style={{ listStyle: 'none', padding: 0, margin: 0 }}>
+                  {shown.map((a) => (
+                    <li key={a.id}>
+                      <strong>{actionLabel(a.action)}</strong>
+                      {auditTarget(a) && <> · {auditTarget(a)}</>}
+                      <div className="muted">
+                        {formatDateTime(a.occurredAt)} · {a.actorName ?? t('Automatic')}
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </FirstOf>
           )}
         </Card>
       </Grid>

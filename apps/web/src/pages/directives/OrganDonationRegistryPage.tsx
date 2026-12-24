@@ -35,18 +35,18 @@ export function OrganDonationRegistryPage() {
                 hint={t('of {n} adults', { n: formatNumber(s.adultPopulation) })}
               />
             </Grid>
-            <Grid min={320}>
-              <Card title={t('Decisions')}>
-                <RankedBars
-                  label={t('Decisions')}
-                  rows={s.byDecision.map((d) => ({
-                    key: d.decision,
-                    label: decisionShort(d.decision),
-                    value: d.count,
-                    suppressed: d.count === null,
-                  }))}
-                />
-              </Card>
+            <Card title={t('Decisions')}>
+              <RankedBars
+                label={t('Decisions')}
+                rows={s.byDecision.map((d) => ({
+                  key: d.decision,
+                  label: decisionShort(d.decision),
+                  value: d.count,
+                  suppressed: d.count === null,
+                }))}
+              />
+            </Card>
+            <Grid min={400}>
               <Card title={t('By age band')}>
                 <BreakdownTable rows={s.byAgeBand} caption={t('By age band')} />
               </Card>

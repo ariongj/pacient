@@ -12,6 +12,7 @@ import {
   Card,
   EmptyState,
   ErrorAlert,
+  FirstOf,
   Grid,
   PageHeader,
   QueryView,
@@ -45,6 +46,10 @@ interface ImagingToReview {
   orderedById: string;
   orderedBy: string;
 }
+
+/** Critical and escalated results (the API sorts critical first) are never behind "Show all". */
+const urgentUpTo = (results: { flag: string; escalationLevel?: number }[]) =>
+  results.reduce((n, r, i) => (r.flag === 'CRITICAL' || r.escalationLevel ? i + 1 : n), 0);
 
 /** Signed imaging reports waiting for my review (or a covered colleague's), critical first. */
 function ImagingReviewCard({ items, myId }: { items: ImagingToReview[]; myId: string }) {
@@ -313,54 +318,65 @@ export function DoctorHome() {
                   {t('All results you ordered have been reviewed.')}
                 </EmptyState>
               ) : (
-                <Table caption={t('Results awaiting review')}>
-                  <thead>
-                    <tr>
-                      <th>{t('Patient')}</th>
-                      <th>{t('Test')}</th>
-                      <th>{t('Value')}</th>
-                      <th>{t('Flag')}</th>
-                      <th>{t('Status')}</th>
-                      <th>{t('Collected')}</th>
-                      <th>
-                        <span className="sr-only">{t('Actions')}</span>
-                      </th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {w.unacknowledgedResults.map((r) => (
-                      <tr key={r.id}>
-                        <td>
-                          <Link to={`/doctor/patients/${r.patientId}?tab=results`}>
-                            {r.patientName}
-                          </Link>
-                        </td>
-                        <td>{r.testName}</td>
-                        <td>
-                          {r.value} {r.unit ?? ''}
-                        </td>
-                        <td>
-                          <StatusBadge value={r.flag} />
-                          <EscalatedBadge level={r.escalationLevel} />
-                        </td>
-                        <td>
-                          <StatusBadge value={r.status} />
-                        </td>
-                        <td>{formatDateTime(r.collectedAt)}</td>
-                        <td>
-                          <Button
-                            size="sm"
-                            variant="secondary"
-                            loading={acknowledge.isPending && acknowledge.variables?.id === r.id}
-                            onClick={() => acknowledge.mutate({ patientId: r.patientId, id: r.id })}
-                          >
-                            {t('Acknowledge')}
-                          </Button>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </Table>
+                <FirstOf
+                  items={w.unacknowledgedResults}
+                  atLeast={urgentUpTo(w.unacknowledgedResults)}
+                >
+                  {(shown) => (
+                    <Table caption={t('Results awaiting review')}>
+                      <thead>
+                        <tr>
+                          <th>{t('Patient')}</th>
+                          <th>{t('Test')}</th>
+                          <th>{t('Value')}</th>
+                          <th>{t('Flag')}</th>
+                          <th>{t('Status')}</th>
+                          <th>{t('Collected')}</th>
+                          <th>
+                            <span className="sr-only">{t('Actions')}</span>
+                          </th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {shown.map((r) => (
+                          <tr key={r.id}>
+                            <td>
+                              <Link to={`/doctor/patients/${r.patientId}?tab=results`}>
+                                {r.patientName}
+                              </Link>
+                            </td>
+                            <td>{r.testName}</td>
+                            <td>
+                              {r.value} {r.unit ?? ''}
+                            </td>
+                            <td>
+                              <StatusBadge value={r.flag} />
+                              <EscalatedBadge level={r.escalationLevel} />
+                            </td>
+                            <td>
+                              <StatusBadge value={r.status} />
+                            </td>
+                            <td>{formatDateTime(r.collectedAt)}</td>
+                            <td>
+                              <Button
+                                size="sm"
+                                variant="secondary"
+                                loading={
+                                  acknowledge.isPending && acknowledge.variables?.id === r.id
+                                }
+                                onClick={() =>
+                                  acknowledge.mutate({ patientId: r.patientId, id: r.id })
+                                }
+                              >
+                                {t('Acknowledge')}
+                              </Button>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </Table>
+                  )}
+                </FirstOf>
               )}
             </Card>
 
@@ -383,52 +399,63 @@ export function DoctorHome() {
                     'Results ordered by colleagues you are covering for. Review them as you would your own; the ordering doctor sees who acknowledged them.',
                   )}
                 </p>
-                <Table caption={t('Results of colleagues you are covering for')}>
-                  <thead>
-                    <tr>
-                      <th>{t('Patient')}</th>
-                      <th>{t('Test')}</th>
-                      <th>{t('Value')}</th>
-                      <th>{t('Flag')}</th>
-                      <th>{t('Ordered by')}</th>
-                      <th>{t('Collected')}</th>
-                      <th>
-                        <span className="sr-only">{t('Actions')}</span>
-                      </th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {(w.coveredResults ?? []).map((r) => (
-                      <tr key={r.id}>
-                        <td>
-                          <Link to={`/doctor/patients/${r.patientId}?tab=results`}>
-                            {r.patientName}
-                          </Link>
-                        </td>
-                        <td>{r.testName}</td>
-                        <td>
-                          {r.value} {r.unit ?? ''}
-                        </td>
-                        <td>
-                          <StatusBadge value={r.flag} />
-                          <EscalatedBadge level={r.escalationLevel} />
-                        </td>
-                        <td>{r.orderedBy}</td>
-                        <td>{formatDateTime(r.collectedAt)}</td>
-                        <td>
-                          <Button
-                            size="sm"
-                            variant="secondary"
-                            loading={acknowledge.isPending && acknowledge.variables?.id === r.id}
-                            onClick={() => acknowledge.mutate({ patientId: r.patientId, id: r.id })}
-                          >
-                            {t('Acknowledge')}
-                          </Button>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </Table>
+                <FirstOf
+                  items={w.coveredResults ?? []}
+                  atLeast={urgentUpTo(w.coveredResults ?? [])}
+                >
+                  {(shown) => (
+                    <Table caption={t('Results of colleagues you are covering for')}>
+                      <thead>
+                        <tr>
+                          <th>{t('Patient')}</th>
+                          <th>{t('Test')}</th>
+                          <th>{t('Value')}</th>
+                          <th>{t('Flag')}</th>
+                          <th>{t('Ordered by')}</th>
+                          <th>{t('Collected')}</th>
+                          <th>
+                            <span className="sr-only">{t('Actions')}</span>
+                          </th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {shown.map((r) => (
+                          <tr key={r.id}>
+                            <td>
+                              <Link to={`/doctor/patients/${r.patientId}?tab=results`}>
+                                {r.patientName}
+                              </Link>
+                            </td>
+                            <td>{r.testName}</td>
+                            <td>
+                              {r.value} {r.unit ?? ''}
+                            </td>
+                            <td>
+                              <StatusBadge value={r.flag} />
+                              <EscalatedBadge level={r.escalationLevel} />
+                            </td>
+                            <td>{r.orderedBy}</td>
+                            <td>{formatDateTime(r.collectedAt)}</td>
+                            <td>
+                              <Button
+                                size="sm"
+                                variant="secondary"
+                                loading={
+                                  acknowledge.isPending && acknowledge.variables?.id === r.id
+                                }
+                                onClick={() =>
+                                  acknowledge.mutate({ patientId: r.patientId, id: r.id })
+                                }
+                              >
+                                {t('Acknowledge')}
+                              </Button>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </Table>
+                  )}
+                </FirstOf>
               </Card>
             )}
 

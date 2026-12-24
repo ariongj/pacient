@@ -67,12 +67,12 @@ function Statistics({ stats }: { stats: MortalityStats }) {
       <Card title={t('Deaths by month')}>
         <BarChart
           title={t('Deaths by month')}
-          data={stats.byMonth.map((m) => ({ label: formatMonth(m.month), value: m.count ?? 0 }))}
+          data={stats.byMonth.map((m) => ({ label: formatMonth(m.month), value: m.count }))}
         />
         {stats.byMonth.some((m) => m.count === null) && (
           <p className="muted">
             {t(
-              'Months whose count is hidden are shown as 0. A count is hidden when it is below {n}, or when a small count could be worked out from it.',
+              'A count is hidden when it is below {n}, or when a small count could be worked out from it.',
               { n: threshold },
             )}
           </p>
@@ -98,7 +98,7 @@ function Statistics({ stats }: { stats: MortalityStats }) {
       <Card title={t('Deaths by age and sex')}>
         <BarChart
           title={t('Deaths by age')}
-          data={stats.byAgeBand.map((b) => ({ label: b.band, value: b.total ?? 0 }))}
+          data={stats.byAgeBand.map((b) => ({ label: b.band, value: b.total }))}
         />
         <Table caption={t('Deaths by age and sex')}>
           <thead>

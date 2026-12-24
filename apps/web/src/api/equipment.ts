@@ -241,7 +241,7 @@ export const useEquipmentList = (filters: ListFilters, enabled = true) =>
     queryKey: ['equipment', 'items', filters],
     queryFn: () =>
       api<EquipmentList>('/equipment/items', {
-        query: { ...filters, pageSize: 50 } as Record<string, string | number | undefined>,
+        query: { ...filters, pageSize: 25 } as Record<string, string | number | undefined>,
       }),
     enabled,
   });

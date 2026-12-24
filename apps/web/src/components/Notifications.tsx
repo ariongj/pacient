@@ -5,6 +5,7 @@ import { Link } from 'react-router-dom';
 import { api } from '../api/client';
 import type { AppNotification, Page } from '../api/types';
 import { formatDateTime } from '../format';
+import { Icon } from './icons';
 import { Button, Card, EmptyState, PageHeader, Pagination, QueryView } from './ui';
 
 type NotificationPage = Page<AppNotification> & { unreadCount: number };
@@ -106,7 +107,7 @@ export function NotificationBell() {
           unread ? t('Notifications, {count} unread', { count: shown }) : t('Notifications')
         }
       >
-        <span aria-hidden="true">🔔</span>
+        <Icon name="bell" size={17} />
         {unread > 0 && (
           <span className="bell-count" aria-hidden="true">
             {shown}

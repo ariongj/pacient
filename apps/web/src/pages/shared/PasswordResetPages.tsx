@@ -2,7 +2,7 @@ import { t } from '../../i18n';
 import { useState, type FormEvent } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { api } from '../../api/client';
-import { Alert, Button, ErrorAlert, TextField } from '../../components/ui';
+import { Alert, Button, ErrorAlert, PasswordField, TextField } from '../../components/ui';
 import { AuthCard } from './LoginPage';
 
 export function ForgotPasswordPage() {
@@ -26,7 +26,7 @@ export function ForgotPasswordPage() {
   }
 
   return (
-    <AuthCard>
+    <AuthCard intro>
       <h1>{t('Reset your password')}</h1>
       {sent ? (
         <Alert tone="success" title={t('Check your email')}>
@@ -84,7 +84,7 @@ export function ResetPasswordPage() {
   }
 
   return (
-    <AuthCard>
+    <AuthCard intro>
       <h1>{t('Choose a new password')}</h1>
       {!token && <Alert tone="danger" title={t('This reset link is incomplete.')} />}
       {done ? (
@@ -94,9 +94,8 @@ export function ResetPasswordPage() {
         </Alert>
       ) : (
         <form onSubmit={onSubmit}>
-          <TextField
+          <PasswordField
             label={t('New password')}
-            type="password"
             autoComplete="new-password"
             minLength={12}
             maxLength={128}
@@ -105,9 +104,8 @@ export function ResetPasswordPage() {
             value={password}
             onChange={(e) => setPassword(e.target.value)}
           />
-          <TextField
+          <PasswordField
             label={t('Confirm password')}
-            type="password"
             autoComplete="new-password"
             required
             value={confirm}

@@ -20,6 +20,7 @@ import {
   Card,
   EmptyState,
   ErrorAlert,
+  FirstOf,
   Grid,
   PageHeader,
   Pagination,
@@ -281,25 +282,37 @@ function MaintenanceTab({ meta, onOpen }: { meta: EquipmentMeta; onOpen: (id: st
           <>
             <Card title={t('Out of service')}>
               {l.outOfService.length ? (
-                <ItemsTable caption={t('Out of service')} items={l.outOfService} onOpen={onOpen} />
+                <FirstOf items={l.outOfService}>
+                  {(shown) => (
+                    <ItemsTable caption={t('Out of service')} items={shown} onOpen={onOpen} />
+                  )}
+                </FirstOf>
               ) : (
                 <EmptyState title={t('All equipment is in service')} />
               )}
             </Card>
             <Card title={t('Service overdue')}>
               {l.overdue.length ? (
-                <ItemsTable caption={t('Service overdue')} items={l.overdue} onOpen={onOpen} />
+                <FirstOf items={l.overdue}>
+                  {(shown) => (
+                    <ItemsTable caption={t('Service overdue')} items={shown} onOpen={onOpen} />
+                  )}
+                </FirstOf>
               ) : (
                 <EmptyState title={t('No service is overdue')} />
               )}
             </Card>
             <Card title={t('Service due within {days} days', { days: l.dueSoonDays })}>
               {l.dueSoon.length ? (
-                <ItemsTable
-                  caption={t('Service due within {days} days', { days: l.dueSoonDays })}
-                  items={l.dueSoon}
-                  onOpen={onOpen}
-                />
+                <FirstOf items={l.dueSoon}>
+                  {(shown) => (
+                    <ItemsTable
+                      caption={t('Service due within {days} days', { days: l.dueSoonDays })}
+                      items={shown}
+                      onOpen={onOpen}
+                    />
+                  )}
+                </FirstOf>
               ) : (
                 <EmptyState title={t('Nothing due soon')} />
               )}

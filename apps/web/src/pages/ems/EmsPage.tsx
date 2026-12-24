@@ -328,31 +328,15 @@ function StatsSection() {
               {t('Groups with fewer than {n} calls are not shown.', { n: s.smallCellThreshold })}
             </p>
           </Card>
-          <div className="split">
+          <Grid min={320}>
             <Card title={t('Calls by month')}>
               <BarChart
                 title={t('Calls by month')}
                 data={s.byMonth.map((m) => ({
                   label: formatMonth(m.month),
-                  value: m.calls ?? 0,
+                  value: m.calls,
                 }))}
               />
-              <Table caption={t('Calls by month')}>
-                <thead>
-                  <tr>
-                    <th scope="col">{t('Month')}</th>
-                    <th scope="col">{t('Calls')}</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {s.byMonth.map((m) => (
-                    <tr key={m.month}>
-                      <td>{formatMonth(m.month)}</td>
-                      <td className="num">{count(m.calls)}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </Table>
             </Card>
             <Card title={t('Calls by municipality')}>
               <RankedBars
@@ -365,7 +349,7 @@ function StatsSection() {
                 }))}
               />
             </Card>
-          </div>
+          </Grid>
           <Card title={t('Outcomes')}>
             <Table caption={t('Outcomes')}>
               <thead>

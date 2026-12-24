@@ -193,7 +193,7 @@ async function signIn(page, base) {
     await page.goto(`${base}/login`, { timeout: 60_000 });
   }
   await page.getByLabel('Email').fill(PROFILE.email);
-  await page.getByLabel('Password').fill('a-synthetic-password');
+  await page.getByLabel(/^Password/).fill('a-synthetic-password');
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
 }
 

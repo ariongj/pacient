@@ -988,4 +988,14 @@ export const common: Record<string, string> = {
   'Questionnaires assigned': 'Dodeljeni upitnici',
   'Questionnaire answers': 'Odgovori na upitnike',
   'Laboratory technician': 'Laboratorijski tehničar',
+  'Your visits, results, medicines and appointments, on your phone or computer.':
+    'Vaše posete, rezultati, lekovi i termini, na telefonu ili računaru.',
+  'Health staff': 'Zdravstveno osoblje',
+  'The patients in your care and the day’s work in one place.':
+    'Pacijenti u vašoj nezi i dnevni posao na jednom mestu.',
+  'Your privacy': 'Vaša privatnost',
+  'About Pacient': 'O Pacient-u',
+  'Show the password': 'Prikaži lozinku',
+  'Hide the password': 'Sakrij lozinku',
+  'No data': 'Nema podataka',
 };

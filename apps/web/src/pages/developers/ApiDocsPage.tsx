@@ -172,90 +172,94 @@ function Reference({ doc, filter }: { doc: OpenApiDocument; filter: string }) {
 
   if (!groups.length) return <EmptyState title={t('No endpoints match')} />;
   return (
-    <div className="stack" style={{ gap: '1.5rem' }}>
+    <div className="stack" style={{ gap: '0.5rem' }}>
       {groups.map((g) => (
         <section key={g.name} aria-labelledby={`tag-${g.name}`}>
-          <h3 id={`tag-${g.name}`}>{t(g.name)}</h3>
-          <p className="muted" style={{ marginTop: 0 }}>
-            {t(g.description)}
-          </p>
-          <div className="stack" style={{ gap: '0.5rem' }}>
-            {g.ops.map(({ method, path, op }) => (
-              <details
-                key={`${method} ${path}`}
-                className="card"
-                style={{ padding: '0.6rem 0.8rem' }}
-              >
-                <summary
-                  style={{
-                    cursor: 'pointer',
-                    display: 'flex',
-                    gap: '0.6rem',
-                    flexWrap: 'wrap',
-                    alignItems: 'center',
-                  }}
+          {/* Closed groups: hundreds of endpoints would otherwise make one endless page. */}
+          <details className="doc-group" open={filter.trim() ? true : undefined}>
+            <summary>
+              <h3 id={`tag-${g.name}`}>{t(g.name)}</h3>
+              <span className="tab-count">{g.ops.length}</span>
+              <span className="muted">{t(g.description)}</span>
+            </summary>
+            <div className="stack" style={{ gap: '0.5rem' }}>
+              {g.ops.map(({ method, path, op }) => (
+                <details
+                  key={`${method} ${path}`}
+                  className="card"
+                  style={{ padding: '0.6rem 0.8rem' }}
                 >
-                  <Badge tone={METHOD_TONE[method] ?? 'neutral'}>{method.toUpperCase()}</Badge>
-                  <code className="mono" style={{ wordBreak: 'break-all' }}>
-                    {path}
-                  </code>
-                  <span>{t(op.summary)}</span>
-                  <span className="muted" style={{ marginLeft: 'auto', fontSize: '0.85rem' }}>
-                    {AUTH_LABEL(op.security)}
-                    {op['x-access'] ? ` · ${accessLabel(op['x-access'])}` : ''}
-                  </span>
-                </summary>
-                <div className="stack" style={{ gap: '0.5rem', marginTop: '0.6rem' }}>
-                  {op.parameters?.length ? (
+                  <summary
+                    style={{
+                      cursor: 'pointer',
+                      display: 'flex',
+                      gap: '0.6rem',
+                      flexWrap: 'wrap',
+                      alignItems: 'center',
+                    }}
+                  >
+                    <Badge tone={METHOD_TONE[method] ?? 'neutral'}>{method.toUpperCase()}</Badge>
+                    <code className="mono" style={{ wordBreak: 'break-all' }}>
+                      {path}
+                    </code>
+                    <span>{t(op.summary)}</span>
+                    <span className="muted" style={{ marginLeft: 'auto', fontSize: '0.85rem' }}>
+                      {AUTH_LABEL(op.security)}
+                      {op['x-access'] ? ` · ${accessLabel(op['x-access'])}` : ''}
+                    </span>
+                  </summary>
+                  <div className="stack" style={{ gap: '0.5rem', marginTop: '0.6rem' }}>
+                    {op.parameters?.length ? (
+                      <div>
+                        <strong>{t('Parameters')}</strong>
+                        <ul style={{ margin: '0.25rem 0', paddingLeft: '1.2rem' }}>
+                          {op.parameters.map((p) => (
+                            <li key={`${p.in}-${p.name}`}>
+                              <code className="mono">{p.name}</code>{' '}
+                              <span className="muted">
+                                ({p.in}
+                                {p.required ? `, ${t('required')}` : ''})
+                              </span>
+                              {p.description ? ` – ${p.description}` : ''}
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                    ) : null}
+                    {op.requestBody ? (
+                      <div>
+                        <strong>{t('Request body')}</strong>{' '}
+                        <span className="muted">
+                          {Object.keys(op.requestBody.content).join(', ')}
+                        </span>
+                        {Object.values(op.requestBody.content)[0]?.schema?.properties ? (
+                          <pre
+                            className="note mono"
+                            style={{ overflowX: 'auto' }}
+                            tabIndex={0}
+                            role="region"
+                            aria-label={t('Request body')}
+                          >
+                            {schemaSummary(Object.values(op.requestBody.content)[0]!.schema)}
+                          </pre>
+                        ) : null}
+                      </div>
+                    ) : null}
                     <div>
-                      <strong>{t('Parameters')}</strong>
+                      <strong>{t('Responses')}</strong>
                       <ul style={{ margin: '0.25rem 0', paddingLeft: '1.2rem' }}>
-                        {op.parameters.map((p) => (
-                          <li key={`${p.in}-${p.name}`}>
-                            <code className="mono">{p.name}</code>{' '}
-                            <span className="muted">
-                              ({p.in}
-                              {p.required ? `, ${t('required')}` : ''})
-                            </span>
-                            {p.description ? ` – ${p.description}` : ''}
+                        {Object.entries(op.responses).map(([code, r]) => (
+                          <li key={code}>
+                            <code className="mono">{code}</code> {r.description}
                           </li>
                         ))}
                       </ul>
                     </div>
-                  ) : null}
-                  {op.requestBody ? (
-                    <div>
-                      <strong>{t('Request body')}</strong>{' '}
-                      <span className="muted">
-                        {Object.keys(op.requestBody.content).join(', ')}
-                      </span>
-                      {Object.values(op.requestBody.content)[0]?.schema?.properties ? (
-                        <pre
-                          className="note mono"
-                          style={{ overflowX: 'auto' }}
-                          tabIndex={0}
-                          role="region"
-                          aria-label={t('Request body')}
-                        >
-                          {schemaSummary(Object.values(op.requestBody.content)[0]!.schema)}
-                        </pre>
-                      ) : null}
-                    </div>
-                  ) : null}
-                  <div>
-                    <strong>{t('Responses')}</strong>
-                    <ul style={{ margin: '0.25rem 0', paddingLeft: '1.2rem' }}>
-                      {Object.entries(op.responses).map(([code, r]) => (
-                        <li key={code}>
-                          <code className="mono">{code}</code> {r.description}
-                        </li>
-                      ))}
-                    </ul>
                   </div>
-                </div>
-              </details>
-            ))}
-          </div>
+                </details>
+              ))}
+            </div>
+          </details>
         </section>
       ))}
     </div>

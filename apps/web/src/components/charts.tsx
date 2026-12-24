@@ -1,63 +1,104 @@
 import { t } from '../i18n';
 import { formatMonth, formatNumber } from '../format';
 
+/** One figure of a chart; null when the number is hidden (small counts) or not known. */
+export interface Point {
+  label: string;
+  value: number | null;
+}
+
+/** Above this many bars their numbers would run into each other. */
+const NUMBERS_UP_TO = 14;
+
+/** The same figures for screen readers. */
+function DataTable({
+  title,
+  data,
+  format,
+  missing,
+}: {
+  title: string;
+  data: Point[];
+  format: (n: number) => string;
+  missing: string;
+}) {
+  return (
+    <table className="sr-only">
+      <caption>{title}</caption>
+      <tbody>
+        {data.map((d) => (
+          <tr key={d.label}>
+            <th scope="row">{d.label}</th>
+            <td>{d.value === null ? missing : format(d.value)}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}
+
+/** Says why some places of the chart are empty. */
+function MissingNote({ data, missing }: { data: Point[]; missing: string }) {
+  if (!data.some((d) => d.value === null)) return null;
+  return (
+    <p className="chart-note" aria-hidden="true">
+      <span className="chart-hidden-key" /> {missing}
+    </p>
+  );
+}
+
 /**
- * Lightweight, dependency-free bar chart. Each chart also renders an equivalent visually hidden
- * data table so screen-reader users get the same information.
+ * Lightweight, dependency-free bar chart with the number above each bar. A hidden number (null) is
+ * drawn hatched and named below – never as 0, which would be a different statement. Each chart also
+ * renders an equivalent visually hidden data table so screen-reader users get the same information.
  */
 export function BarChart({
   title,
   data,
-  height = 160,
+  height = 170,
+  missing = t('Too few to show'),
 }: {
   title: string;
-  data: { label: string; value: number }[];
+  data: Point[];
   height?: number;
+  /** What a null value means. */
+  missing?: string;
 }) {
-  const max = Math.max(1, ...data.map((d) => d.value));
-  const barW = 100 / Math.max(1, data.length);
+  const max = Math.max(1, ...data.map((d) => d.value ?? 0));
   return (
     <figure className="chart">
-      <svg
-        viewBox={`0 0 100 ${height / 4}`}
-        preserveAspectRatio="none"
+      <div
+        className="bars"
         role="img"
         aria-label={`${title}. ${t('Values in the table below.')}`}
         style={{ height }}
       >
-        {data.map((d, i) => {
-          const h = (d.value / max) * (height / 4 - 2);
+        {data.map((d) => {
+          const text = d.value === null ? missing : formatNumber(d.value);
           return (
-            <rect
-              key={d.label}
-              x={i * barW + barW * 0.15}
-              y={height / 4 - h}
-              width={barW * 0.7}
-              height={h}
-              rx={0.6}
-              className="chart-bar"
-            >
-              <title>{`${d.label}: ${formatNumber(d.value)}`}</title>
-            </rect>
+            <span key={d.label} className="bar-col" title={`${d.label}: ${text}`}>
+              {d.value !== null && data.length <= NUMBERS_UP_TO && (
+                <span className="bar-value">{text}</span>
+              )}
+              <span
+                className={`bar ${d.value === null ? 'bar-hidden' : ''}`}
+                style={
+                  d.value === null
+                    ? undefined
+                    : { height: `calc((100% - 1.4rem) * ${(d.value / max).toFixed(4)})` }
+                }
+              />
+            </span>
           );
         })}
-      </svg>
+      </div>
       <div className="chart-labels" aria-hidden="true">
         {data.map((d) => (
           <span key={d.label}>{d.label}</span>
         ))}
       </div>
-      <table className="sr-only">
-        <caption>{title}</caption>
-        <tbody>
-          {data.map((d) => (
-            <tr key={d.label}>
-              <th scope="row">{d.label}</th>
-              <td>{d.value}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
+      <MissingNote data={data} missing={missing} />
+      <DataTable title={title} data={data} format={formatNumber} missing={missing} />
     </figure>
   );
 }
@@ -175,7 +216,7 @@ export function StackedBars({
   const totals = rows.map((r) => series.reduce((a, s) => a + (r.values[s.key] ?? 0), 0));
   const max = Math.max(1, ...totals);
   return (
-    <figure className="chart" style={{ margin: 0 }}>
+    <figure className="chart">
       <div role="img" aria-label={`${title}. ${t('Values in the table below.')}`}>
         {rows.map((r, ri) => {
           const total = totals[ri] ?? 0;
@@ -244,67 +285,98 @@ export function StackedBars({
   );
 }
 
-/** Line chart with point markers for trends over ordered categories (e.g. months). */
+/**
+ * Line chart with point markers for trends over ordered categories (e.g. months). Where a number is
+ * hidden or missing (null) the line is interrupted instead of dropping to 0.
+ */
 export function LineChart({
   title,
   data,
   height = 160,
   formatValue = formatNumber,
+  missing = t('Too few to show'),
 }: {
   title: string;
-  data: { label: string; value: number }[];
+  data: Point[];
   height?: number;
   formatValue?: (n: number) => string;
+  /** What a null value means. */
+  missing?: string;
 }) {
   const w = 600;
   const h = height;
   const pad = 14;
-  const max = Math.max(1, ...data.map((d) => d.value));
-  const step = data.length > 1 ? (w - pad * 2) / (data.length - 1) : 0;
+  const max = Math.max(1, ...data.map((d) => d.value ?? 0));
+  // Each point stands above the middle of its label.
+  const step = w / Math.max(1, data.length);
   const pts = data.map((d, i) => ({
-    x: pad + i * step,
-    y: h - pad - (d.value / max) * (h - pad * 2),
     ...d,
+    x: (i + 0.5) * step,
+    y: h - pad - ((d.value ?? 0) / max) * (h - pad * 2),
   }));
-  const line = pts.map((p) => `${p.x},${p.y}`).join(' ');
-  const area = pts.length ? `${pad},${h - pad} ${line} ${pts[pts.length - 1]!.x},${h - pad}` : '';
+  const parts: (typeof pts)[] = [];
+  pts.forEach((p, i) => {
+    if (p.value === null) return;
+    if (i > 0 && pts[i - 1]!.value !== null) parts[parts.length - 1]!.push(p);
+    else parts.push([p]);
+  });
   return (
-    <figure className="chart" style={{ margin: 0 }}>
+    <figure className="chart">
       <svg
         viewBox={`0 0 ${w} ${h}`}
+        preserveAspectRatio="none"
         role="img"
         aria-label={`${title}. ${t('Values in the table below.')}`}
         style={{ width: '100%', height }}
       >
-        <line x1={pad} x2={w - pad} y1={h - pad} y2={h - pad} style={{ stroke: 'var(--border)' }} />
-        {area && <polygon points={area} style={{ fill: 'var(--primary-soft)' }} />}
-        <polyline
-          points={line}
-          style={{ fill: 'none', stroke: 'var(--primary)', strokeWidth: 2.5 }}
-          strokeLinejoin="round"
+        <line
+          x1={0}
+          x2={w}
+          y1={h - pad}
+          y2={h - pad}
+          vectorEffect="non-scaling-stroke"
+          style={{ stroke: 'var(--border)' }}
         />
-        {pts.map((p) => (
-          <circle key={p.label} cx={p.x} cy={p.y} r={4} style={{ fill: 'var(--primary)' }}>
-            <title>{`${p.label}: ${formatValue(p.value)}`}</title>
-          </circle>
-        ))}
+        {parts.map((part) => {
+          const line = part.map((p) => `${p.x},${p.y}`).join(' ');
+          return (
+            <g key={part[0]!.label}>
+              <polygon
+                points={`${part[0]!.x},${h - pad} ${line} ${part[part.length - 1]!.x},${h - pad}`}
+                style={{ fill: 'var(--primary-soft)' }}
+              />
+              <polyline
+                points={line}
+                vectorEffect="non-scaling-stroke"
+                style={{ fill: 'none', stroke: 'var(--primary)', strokeWidth: 2.5 }}
+                strokeLinejoin="round"
+              />
+            </g>
+          );
+        })}
+        {pts.map(
+          (p) =>
+            p.value !== null && (
+              // A dot that stays round however wide the chart is drawn.
+              <path
+                key={p.label}
+                d={`M${p.x} ${p.y}h0.01`}
+                vectorEffect="non-scaling-stroke"
+                strokeLinecap="round"
+                style={{ stroke: 'var(--primary)', strokeWidth: 9 }}
+              >
+                <title>{`${p.label}: ${formatValue(p.value)}`}</title>
+              </path>
+            ),
+        )}
       </svg>
       <div className="chart-labels" aria-hidden="true">
         {data.map((d) => (
           <span key={d.label}>{d.label}</span>
         ))}
       </div>
-      <table className="sr-only">
-        <caption>{title}</caption>
-        <tbody>
-          {data.map((d) => (
-            <tr key={d.label}>
-              <th scope="row">{d.label}</th>
-              <td>{formatValue(d.value)}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
+      <MissingNote data={data} missing={missing} />
+      <DataTable title={title} data={data} format={formatValue} missing={missing} />
     </figure>
   );
 }

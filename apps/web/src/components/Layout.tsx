@@ -202,7 +202,6 @@ export function Layout() {
           {user.role === 'PATIENT' && <RecordSwitcher />}
         </SideNav>
         <main id="main" tabIndex={-1}>
-          <Breadcrumb />
           <DowntimeBanner role={user.role} hasFacility={Boolean(user.facility)} />
           <PlatformNotice />
           {user.role === 'DIRECTOR' && <SubscriptionNotice />}
@@ -238,6 +237,7 @@ export function Layout() {
               )}
             </div>
           )}
+          <Breadcrumb />
           {user.role === 'PATIENT' && !user.patientId && !acting ? (
             <div className="empty">
               <strong>{t('No health record is linked to this account yet')}</strong>

@@ -10,7 +10,8 @@ import {
   needsMfaEnrollment,
   useAuth,
 } from '../../auth/AuthContext';
-import { Button, ErrorAlert, Loading, TextField } from '../../components/ui';
+import { Icon, type IconName } from '../../components/icons';
+import { Button, ErrorAlert, Loading, PasswordField, TextField } from '../../components/ui';
 import {
   completeMfaWithPasskey,
   isPasskeyCancel,
@@ -47,12 +48,16 @@ const DEMO = import.meta.env.DEV
 export function AuthCard({
   children,
   notices = true,
+  intro = false,
 }: {
   children: React.ReactNode;
   notices?: boolean;
+  /** What Pacient is, next to the form: the pages people see before they are signed in. */
+  intro?: boolean;
 }) {
   return (
-    <div className="auth-page">
+    <div className={`auth-page ${intro ? 'auth-split' : ''}`}>
+      {intro && <AuthIntro />}
       <main className="auth-card" id="main">
         <div className="brand brand-lg">
           <span className="brand-mark" aria-hidden="true">
@@ -67,6 +72,58 @@ export function AuthCard({
         {children}
       </main>
     </div>
+  );
+}
+
+/** Only what every installation does; no figures and no names of facilities. */
+function AuthIntro() {
+  const points: { icon: IconName; title: string; text: string }[] = [
+    {
+      icon: 'user',
+      title: t('Patients'),
+      text: t('Your visits, results, medicines and appointments, on your phone or computer.'),
+    },
+    {
+      icon: 'activity',
+      title: t('Health staff'),
+      text: t('The patients in your care and the day’s work in one place.'),
+    },
+    {
+      icon: 'eye',
+      title: t('Your privacy'),
+      text: t('Every access to a health record is logged, and patients can see who opened theirs.'),
+    },
+  ];
+  return (
+    <aside className="auth-intro" aria-label={t('About Pacient')}>
+      <div className="brand brand-lg">
+        <span className="brand-mark" aria-hidden="true">
+          +
+        </span>
+        <strong>Pacient</strong>
+      </div>
+      <div>
+        <p className="auth-headline">
+          {t('Your health record from every facility, in one place.')}
+        </p>
+        <ul>
+          {points.map((p) => (
+            <li key={p.title}>
+              <span className="auth-point-icon">
+                <Icon name={p.icon} size={20} />
+              </span>
+              <span>
+                <strong>{p.title}</strong>
+                <span>{p.text}</span>
+              </span>
+            </li>
+          ))}
+        </ul>
+      </div>
+      <p className="auth-emergency">
+        <Icon name="alert" size={18} /> {t('In an emergency call 112')}
+      </p>
+    </aside>
   );
 }
 
@@ -185,7 +242,7 @@ export function LoginPage() {
     // Restoring a session waits for the refresh (up to 20 s): when the API is already known not
     // to answer, that is said meanwhile.
     return unavailable ? (
-      <AuthCard notices={false}>
+      <AuthCard notices={false} intro>
         <Loading label={t('Restoring your session…')} />
         {unavailableAlert}
       </AuthCard>
@@ -249,7 +306,7 @@ export function LoginPage() {
 
   if (challenge) {
     return (
-      <AuthCard notices={!unavailable}>
+      <AuthCard notices={!unavailable} intro>
         <h1>{t('Two-step sign-in')}</h1>
         {unavailableAlert}
         {mfaPasskey && (
@@ -316,7 +373,7 @@ export function LoginPage() {
   }
 
   return (
-    <AuthCard notices={!unavailable}>
+    <AuthCard notices={!unavailable} intro>
       <h1>{t('Sign in')}</h1>
       <p className="muted">
         {t(
@@ -335,9 +392,8 @@ export function LoginPage() {
           value={email}
           onChange={(e) => setEmail(e.target.value)}
         />
-        <TextField
+        <PasswordField
           label={t('Password')}
-          type="password"
           name="password"
           autoComplete="current-password"
           required
@@ -361,10 +417,8 @@ export function LoginPage() {
           {t('Sign in with a passkey')}
         </Button>
       )}
-      <p style={{ marginTop: '1rem' }}>
+      <p className="row-between" style={{ marginTop: '1rem' }}>
         <Link to="/forgot-password">{t('Forgot your password?')}</Link>
-      </p>
-      <p className="muted" style={{ fontSize: '0.85rem' }}>
         <Link to="/open-data">{t('Open health data')}</Link>
       </p>
       <ContactOperator variant="login" />

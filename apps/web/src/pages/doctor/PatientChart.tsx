@@ -372,7 +372,7 @@ export function PatientChart() {
           </div>
         )}
         {s && (
-          <div className="row no-print" style={{ marginLeft: 'auto' }}>
+          <div className="row no-print banner-actions">
             {isDoctor && !p.deceasedAt && (
               <>
                 <Button variant="secondary" size="sm" onClick={() => setBooking(true)}>
@@ -442,6 +442,23 @@ export function PatientChart() {
 
       {s && (
         <>
+          {/* On a phone the two rows of tabs would fill the screen: one list of all sections. */}
+          <label className="chart-sections">
+            <span>{t('Section of the record')}</span>
+            <select value={tab} onChange={(e) => setTab(e.target.value as TabId)}>
+              {AREAS.map((a) => (
+                <optgroup key={a.id} label={a.label()}>
+                  {a.tabs
+                    .flatMap((id) => allTabs.filter((x) => x.id === id))
+                    .map((x) => (
+                      <option key={x.id} value={x.id}>
+                        {x.count ? `${x.label} (${x.count})` : x.label}
+                      </option>
+                    ))}
+                </optgroup>
+              ))}
+            </select>
+          </label>
           <nav className="area-tabs" aria-label={t('Record areas')}>
             {AREAS.map((a) => {
               const first = a.tabs.find((id) => allTabs.some((x) => x.id === id));
@@ -460,12 +477,14 @@ export function PatientChart() {
               );
             })}
           </nav>
-          <Tabs<TabId>
-            label={t('Patient record sections')}
-            active={tab}
-            onChange={setTab}
-            tabs={area.tabs.flatMap((id) => allTabs.filter((x) => x.id === id))}
-          />
+          <div className="chart-tabs">
+            <Tabs<TabId>
+              label={t('Patient record sections')}
+              active={tab}
+              onChange={setTab}
+              tabs={area.tabs.flatMap((id) => allTabs.filter((x) => x.id === id))}
+            />
+          </div>
           <TabPanel id={tab}>
             {tab === 'summary' && <SummaryTab summary={s} />}
             {tab === 'visits' && <VisitsTab patientId={patientId} />}

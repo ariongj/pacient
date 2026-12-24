@@ -536,6 +536,16 @@ main:focus {
   flex-direction: column;
   gap: 1rem;
 }
+.stack > .badge {
+  align-self: flex-start;
+}
+/* Buttons in a table cell stand next to each other as far as there is room. */
+td > .stack:has(> .btn) {
+  flex-flow: row wrap;
+}
+td > .stack:has(> .btn) > :not(.btn, .badge) {
+  flex: 1 1 100%;
+}
 .grid {
   display: grid;
   gap: 1rem;
@@ -550,10 +560,11 @@ main:focus {
   + :where(.card, .grid, .kpi-grid, .two-col, .split, .stat, .table-wrap, .stack, .tabs) {
   margin-top: 1rem;
 }
-.card > .grid + .chart {
+.card > .grid + .chart,
+:is(.form-grid, .chart, .grid, .kpi-grid) + .table-wrap {
   margin-top: 1rem;
 }
-:is(.grid, .kpi-grid, .show-all) + p.muted {
+:is(.grid, .kpi-grid, .show-all, .table-wrap) + p.muted {
   margin-top: 0.75rem;
 }
 .grid + div:not([class]),
@@ -685,6 +696,18 @@ main:focus {
   font-weight: 600;
   white-space: nowrap;
   border: 1px solid transparent;
+}
+@media screen and (max-width: 700px) {
+  /* A long label breaks into two lines rather than leave the screen. */
+  .badge {
+    flex-shrink: 0;
+    max-width: 100%;
+    border-radius: 0.8rem;
+    white-space: normal;
+  }
+  table:not([data-stacked]) .badge {
+    white-space: nowrap;
+  }
 }
 .badge-neutral {
   background: var(--surface-2);
@@ -929,6 +952,8 @@ fieldset {
   border-radius: var(--radius-sm);
   padding: 0.75rem 1rem 1rem;
   margin: 0;
+  /* Browsers never make one narrower than its content otherwise. */
+  min-width: 0;
 }
 legend {
   font-weight: 650;
@@ -977,10 +1002,32 @@ textarea {
 .error-text {
   color: var(--danger);
 }
-.checkbox {
+@media (max-width: 700px) {
+  input[type='checkbox'],
+  input[type='radio'] {
+    width: 1.15rem;
+    height: 1.15rem;
+  }
+}
+/* The box stays beside the first line of its text, however long that is. */
+.checkbox,
+label.row {
   display: flex;
-  align-items: center;
+  flex-wrap: nowrap;
+  align-items: flex-start;
   gap: 0.5rem;
+}
+.checkbox > input,
+label.row > input {
+  margin-top: 0.3em;
+}
+@media (max-width: 700px) {
+  .checkbox > input,
+  label.row > input {
+    margin-top: 0.15em;
+  }
+}
+.checkbox {
   font-weight: 500;
 }
 .search-bar {
@@ -1136,11 +1183,6 @@ tbody tr:last-child > :is(td, th) {
     font-size: 0.78rem;
     font-weight: 600;
   }
-  table[data-stacked] .badge {
-    max-width: 100%;
-    border-radius: 0.8rem;
-    white-space: normal;
-  }
   table[data-stacked] [data-wide] {
     grid-column: 1 / -1;
   }
@@ -1282,6 +1324,22 @@ tbody tr:last-child > :is(td, th) {
   /* Scroll inside the tab strip instead of widening the page (flex/grid parents). */
   max-width: 100%;
   min-width: 0;
+  scrollbar-width: none;
+}
+.tabs[data-before] {
+  mask-image: linear-gradient(90deg, transparent, #000 2.5rem);
+}
+.tabs[data-after] {
+  mask-image: linear-gradient(270deg, transparent, #000 2.5rem);
+}
+.tabs[data-before][data-after] {
+  mask-image: linear-gradient(
+    90deg,
+    transparent,
+    #000 2.5rem,
+    #000 calc(100% - 2.5rem),
+    transparent
+  );
 }
 .tab {
   background: none;
@@ -1306,6 +1364,48 @@ tbody tr:last-child > :is(td, th) {
   border-radius: 999px;
   padding: 0 0.45rem;
   font-size: 0.75rem;
+}
+
+/* The sections of a record in one list, in place of two rows of tabs: phones only. */
+.chart-sections {
+  display: none;
+}
+.banner-actions {
+  margin-left: auto;
+}
+@media screen and (max-width: 700px) {
+  .chart-sections {
+    display: block;
+    margin: 0.85rem 0 1rem;
+  }
+  .chart-sections > span {
+    display: block;
+    margin-bottom: 0.3rem;
+    font-size: 0.88rem;
+    font-weight: 600;
+  }
+  .chart-sections > select {
+    font-weight: 600;
+  }
+  .chart-sections ~ :is(.area-tabs, .chart-tabs) {
+    display: none;
+  }
+  .patient-banner {
+    gap: 0.6rem;
+    padding: 0.75rem 0.9rem;
+  }
+  /* One line that scrolls, cut off where there is more. */
+  .banner-actions {
+    flex-wrap: nowrap;
+    width: calc(100% + 0.9rem);
+    margin: 0 -0.9rem 0 0;
+    padding: 2px 0.9rem 2px 2px;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .banner-actions > * {
+    flex: none;
+  }
 }
 
 .doc-group > summary {
@@ -1351,7 +1451,12 @@ tbody tr:last-child > :is(td, th) {
 .dialog::backdrop {
   background: rgb(10 20 30 / 45%);
 }
+/* Title and close button stay in sight in a long form. */
 .dialog-header {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: var(--surface);
   display: flex;
   justify-content: space-between;
   align-items: center;
@@ -1817,7 +1922,7 @@ tbody tr:last-child > :is(td, th) {
 }
 /* The detail next to a long list stays in view while the list scrolls. */
 @media (min-width: 901px) {
-  .split > :nth-child(2) {
+  :is(.split, .list-detail) > :nth-child(2) {
     position: sticky;
     top: 4.6rem;
     max-height: calc(100vh - 5.6rem);
@@ -1885,6 +1990,9 @@ tbody tr:last-child > :is(td, th) {
     color: inherit;
     text-decoration: none;
   }
+  .tabs {
+    mask-image: none !important;
+  }
   .badge {
     border: 1px solid #999;
   }
@@ -1902,6 +2010,40 @@ tbody tr:last-child > :is(td, th) {
 .two-col > *,
 .grid > * {
   min-width: 0;
+}
+
+/* ------------------------------------------------------------------ list and detail */
+.list-detail {
+  display: grid;
+  grid-template-columns: minmax(240px, 340px) minmax(0, 1fr);
+  gap: 1rem;
+  align-items: start;
+  scroll-margin-top: 5rem;
+}
+.list-detail > * {
+  min-width: 0;
+}
+.list-detail > :focus {
+  outline: none;
+}
+.list-back {
+  display: none;
+}
+@media screen and (max-width: 900px) {
+  /* One at a time: the list, or the entry opened from it (components/ListDetail.tsx). */
+  .list-detail {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .list-detail[data-open] > :first-child,
+  .list-detail:not([data-open]) > :last-child {
+    display: none;
+  }
+  .list-back {
+    display: inline-flex;
+    gap: 0.3rem;
+    margin-bottom: 0.5rem;
+    padding-left: 0.3rem;
+  }
 }
 
 /* ------------------------------------------------------------------ guardian (proxy) access */

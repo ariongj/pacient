@@ -998,4 +998,6 @@ export const common: Record<string, string> = {
   'Show the password': 'Prikaži lozinku',
   'Hide the password': 'Sakrij lozinku',
   'No data': 'Nema podataka',
+  'Back to the list': 'Nazad na listu',
+  'Section of the record': 'Odeljak kartona',
 };

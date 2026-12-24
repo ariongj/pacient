@@ -47,6 +47,12 @@ export const INVOICE_PRINT_CSS = `
 }
 .invoice-sheet .is-paid { color: #1b7a3a; }
 .invoice-sheet .is-void { color: #b00020; }
+@media screen and (max-width: 700px) {
+  .invoice-sheet { padding: 6mm; }
+  .invoice-sheet .is-title { text-align: left; }
+  /* Above the text instead of across it. */
+  .invoice-sheet .is-stamp { position: static; width: fit-content; margin-bottom: 5mm; transform: rotate(-3deg); font-size: 12pt; }
+}
 `;
 
 const lines = (...parts: (string | null | undefined)[]) =>

@@ -20,6 +20,7 @@ type Queue = Omit<BaseQueue, 'items'> & {
   items: (BaseQueue['items'][number] & { alerts?: SafetyAlert[] })[];
 };
 import { AnnouncementsCard } from '../../components/Announcements';
+import { ListDetail } from '../../components/ListDetail';
 import {
   Alert,
   Badge,
@@ -487,52 +488,58 @@ export function PharmacyQueue() {
                 d.items.length === 0 ? (
                   <EmptyState title={t('Nothing in this queue')} />
                 ) : (
-                  <div className="split">
-                    <Table caption={tabLabel(status)}>
-                      <thead>
-                        <tr>
-                          <th>{t('Prescription')}</th>
-                          <th>{t('Waiting')}</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {d.items.map((it) => (
-                          <tr
-                            key={it.id}
-                            aria-current={selected === it.id ? 'true' : undefined}
-                            // The whole row selects (the name stays a button for the keyboard).
-                            onClick={() => select({ rx: it.id })}
-                            style={{
-                              cursor: 'pointer',
-                              ...(selected === it.id ? { background: 'var(--primary-soft)' } : {}),
-                            }}
-                          >
-                            <td>
-                              <button
-                                type="button"
-                                className="btn btn-ghost btn-sm"
-                                style={{ padding: 0, minHeight: 0, textAlign: 'left' }}
-                                onClick={() => select({ rx: it.id })}
-                              >
-                                {it.patientName}
-                              </button>
-                              <div className="muted">
-                                {t('{age} y', { age: age(it.patientDateOfBirth) })} ·{' '}
-                                {humanize(it.patientSex)}
-                              </div>
-                              <div>
-                                <strong>{it.medication}</strong> {it.dosage}
-                              </div>
-                              <div className="muted">{it.prescriberName}</div>
-                              <AlertBadges alerts={it.alerts} />
-                            </td>
-                            <td className="num">{waiting(it.createdAt)}</td>
+                  <ListDetail
+                    openId={d.items.some((i) => i.id === selected) ? selected : null}
+                    onBack={() => select({ rx: null })}
+                    list={
+                      <Table caption={tabLabel(status)}>
+                        <thead>
+                          <tr>
+                            <th>{t('Prescription')}</th>
+                            <th>{t('Waiting')}</th>
                           </tr>
-                        ))}
-                      </tbody>
-                    </Table>
-                    <div>
-                      {selected && d.items.some((i) => i.id === selected) ? (
+                        </thead>
+                        <tbody>
+                          {d.items.map((it) => (
+                            <tr
+                              key={it.id}
+                              aria-current={selected === it.id ? 'true' : undefined}
+                              // The whole row selects (the name stays a button for the keyboard).
+                              onClick={() => select({ rx: it.id })}
+                              style={{
+                                cursor: 'pointer',
+                                ...(selected === it.id
+                                  ? { background: 'var(--primary-soft)' }
+                                  : {}),
+                              }}
+                            >
+                              <td>
+                                <button
+                                  type="button"
+                                  className="btn btn-ghost btn-sm"
+                                  style={{ padding: 0, minHeight: 0, textAlign: 'left' }}
+                                  onClick={() => select({ rx: it.id })}
+                                >
+                                  {it.patientName}
+                                </button>
+                                <div className="muted">
+                                  {t('{age} y', { age: age(it.patientDateOfBirth) })} ·{' '}
+                                  {humanize(it.patientSex)}
+                                </div>
+                                <div>
+                                  <strong>{it.medication}</strong> {it.dosage}
+                                </div>
+                                <div className="muted">{it.prescriberName}</div>
+                                <AlertBadges alerts={it.alerts} />
+                              </td>
+                              <td className="num">{waiting(it.createdAt)}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </Table>
+                    }
+                    detail={
+                      selected && d.items.some((i) => i.id === selected) ? (
                         <Detail id={selected} />
                       ) : (
                         <Card>
@@ -540,9 +547,9 @@ export function PharmacyQueue() {
                             {t('Choose an item on the left to see its medication context.')}
                           </EmptyState>
                         </Card>
-                      )}
-                    </div>
-                  </div>
+                      )
+                    }
+                  />
                 )
               }
             </QueryView>

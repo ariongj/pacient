@@ -155,6 +155,7 @@ export function formatMinutes(total: number) {
   if (total < 60) return t('{n} min', { n: total });
   const h = Math.floor(total / 60);
   const m = total % 60;
+  if (m === 0) return t('{h} h', { h });
   return t('{h} h {m} min', { h, m: String(m).padStart(2, '0') });
 }
 

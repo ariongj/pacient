@@ -35,6 +35,13 @@
   display: block;
   color: var(--text-muted);
 }
+/* All days at a glance on a phone, instead of a strip that hides the last ones. */
+@media (max-width: 700px) {
+  .slot-days {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(3.6rem, 1fr));
+  }
+}
 .slot-day[aria-pressed='true'] {
   border-color: var(--primary);
   background: var(--primary-soft);

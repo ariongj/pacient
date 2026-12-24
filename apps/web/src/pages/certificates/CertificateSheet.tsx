@@ -45,6 +45,7 @@ const PRINT_CSS = `
 .certificate-sheet .cs-bottom { display: flex; justify-content: space-between; align-items: flex-end; gap: 6mm; margin-top: 8mm; font-size: 9pt; }
 .certificate-sheet .cs-sign { border-top: 0.3mm solid #000; padding-top: 1mm; min-width: 55mm; text-align: center; }
 .certificate-sheet img { width: 26mm; height: 26mm; image-rendering: pixelated; }
+@media screen and (max-width: 700px) { .certificate-sheet .cs-bottom { flex-wrap: wrap; } .certificate-sheet .cs-sign { min-width: 0; flex: 1 1 40mm; } }
 .certificate-sheet .cs-qr { text-align: center; font-size: 7.5pt; max-width: 34mm; word-break: break-all; }
 .certificate-sheet .cs-revoked { border: 0.6mm solid #b00; color: #b00; text-align: center; font-weight: 700; padding: 1.5mm; margin-bottom: 3mm; font-family: Arial, sans-serif; }
 `;

@@ -1014,4 +1014,6 @@ export const common: Record<string, string> = {
   'Show the password': 'Shfaq fjalëkalimin',
   'Hide the password': 'Fshih fjalëkalimin',
   'No data': 'Pa të dhëna',
+  'Back to the list': 'Kthehu te lista',
+  'Section of the record': 'Seksioni i kartelës',
 };

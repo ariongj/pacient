@@ -3,8 +3,9 @@ import { t } from '../i18n';
 
 /** Phones. Wider screens always get the plain table. */
 const NARROW = '(max-width: 700px)';
-/** A cell with more text than this gets the full width of its card. */
+/** A cell with more text than this gets the full width of its card; badges need more room. */
 const LONG_TEXT = 26;
+const LONG_BADGE = 18;
 
 /** The visible name of a column; none for a header that only speaks to screen readers. */
 function columnName(th: HTMLTableCellElement): string {
@@ -55,7 +56,8 @@ function labelCells(table: HTMLTableElement, columns: string[]) {
         'data-wide',
         title ||
           !name ||
-          (cell.textContent ?? '').trim().length > LONG_TEXT ||
+          (cell.textContent ?? '').trim().length >
+            (cell.querySelector('.badge') ? LONG_BADGE : LONG_TEXT) ||
           Boolean(cell.querySelector('ul, ol, input, select, textarea, button, .btn')),
       );
       for (let i = 0; cell.rowSpan > 1 && i < cell.colSpan; i++)

@@ -2,6 +2,7 @@ import { t } from '../i18n';
 import {
   useEffect,
   useId,
+  useLayoutEffect,
   useRef,
   useState,
   type ButtonHTMLAttributes,
@@ -494,8 +495,31 @@ export function Tabs<T extends string>({
   /** False when the tabs filter content that is not wrapped in a <TabPanel>. */
   withPanels?: boolean;
 }) {
+  const strip = useRef<HTMLDivElement>(null);
+  // A long strip scrolls: bring the open tab into sight, also when a link opened it.
+  useLayoutEffect(() => {
+    const el = strip.current;
+    const tab = el?.querySelector('[aria-selected="true"]')?.getBoundingClientRect();
+    if (!el || !tab) return;
+    const { left, width } = el.getBoundingClientRect();
+    el.scrollLeft += tab.left - left - (width - tab.width) / 2;
+  }, [active]);
+  // It fades out where there is more to see (styles.css, .tabs).
+  const showMore = () => {
+    const el = strip.current;
+    if (!el) return;
+    el.toggleAttribute('data-before', el.scrollLeft > 4);
+    el.toggleAttribute('data-after', el.scrollLeft + el.clientWidth < el.scrollWidth - 4);
+  };
+  useEffect(showMore);
+  useEffect(() => {
+    if (!strip.current) return;
+    const size = new ResizeObserver(showMore);
+    size.observe(strip.current);
+    return () => size.disconnect();
+  }, []);
   return (
-    <div className="tabs" role="tablist" aria-label={label}>
+    <div ref={strip} className="tabs" role="tablist" aria-label={label} onScroll={showMore}>
       {tabs.map((tab) => (
         <button
           key={tab.id}

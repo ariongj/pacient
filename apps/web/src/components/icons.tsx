@@ -26,6 +26,7 @@ const PATHS: Record<string, string> = {
   activity: 'M22 12h-4l-3 8L9 4l-3 8H2',
   inbox: 'M3 13l3-8h12l3 8v6H3zM3 13h5l1.5 3h5L16 13h5',
   menu: 'M4 6h16M4 12h16M4 18h16',
+  back: 'M15 6l-6 6 6 6',
   chevron: 'M9 6l6 6-6 6',
   search: 'M11 19a8 8 0 1 0 0-16 8 8 0 0 0 0 16zM21 21l-4.3-4.3',
   grid: 'M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z',

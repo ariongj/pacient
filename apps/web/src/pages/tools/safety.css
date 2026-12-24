@@ -33,6 +33,10 @@
   cursor: pointer;
   margin-top: 0.25rem;
 }
+.stored-alerts summary > .row {
+  display: inline-flex;
+  vertical-align: middle;
+}
 .stored-alerts ul {
   margin: 0.35rem 0 0;
   font-size: 0.875rem;

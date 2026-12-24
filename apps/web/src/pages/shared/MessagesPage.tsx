@@ -10,6 +10,7 @@ import type {
   PatientListItem,
 } from '../../api/types';
 import { useUser } from '../../auth/AuthContext';
+import { ListDetail } from '../../components/ListDetail';
 import {
   Alert,
   Badge,
@@ -299,8 +300,10 @@ export function MessagesPage() {
           )}
         </Alert>
       )}
-      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '1rem', alignItems: 'flex-start' }}>
-        <div style={{ flex: '1 1 260px', minWidth: 0 }}>
+      <ListDetail
+        openId={selected}
+        onBack={() => select(null)}
+        list={
           <Card title={t('Conversations')}>
             <QueryView query={threads}>
               {(d) =>
@@ -337,9 +340,9 @@ export function MessagesPage() {
               }
             </QueryView>
           </Card>
-        </div>
-        <div style={{ flex: '2 1 420px', minWidth: 0 }}>
-          {selected ? (
+        }
+        detail={
+          selected ? (
             <Conversation key={selected} threadId={selected} />
           ) : (
             <Card>
@@ -347,9 +350,9 @@ export function MessagesPage() {
                 {t('Choose a conversation on the left, or start a new message.')}
               </EmptyState>
             </Card>
-          )}
-        </div>
-      </div>
+          )
+        }
+      />
       <Dialog open={composing} onClose={() => setComposing(false)} title={t('New message')} wide>
         <NewThreadForm
           prefillPatientId={prefillPatientId}

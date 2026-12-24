@@ -528,7 +528,7 @@ await as(
     const d = dialog(page);
     const row = () =>
       page.locator('tr', { hasText: 'Azithromycin' }).filter({ hasText: patient.lastName }).first();
-    const detail = page.locator('.split > :nth-child(2)');
+    const detail = page.locator('.list-detail > :nth-child(2)');
     await row().click();
     await settle(page);
     await detail.getByRole('button', { name: /^Verify/ }).click();
